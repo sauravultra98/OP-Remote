@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -48,8 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -65,16 +61,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -325,29 +317,27 @@ fun RemoteScreen(irController: IrController) {
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
             onKeyboardClick = {
-                // Jump straight to app search bar on TV, then open native Android keyboard
-                transmit(RemoteKey.SEARCH, "App Search")
-                showNativeKeyboard = true
+                // Open the TV's own search UI. Text typed on the phone cannot be
+                // injected into a TV over a basic IR blaster; use the remote controls
+                // below to operate the TV's on-screen keyboard.
+                val sent = irController.sendKey(RemoteKey.SEARCH)
+                lastActionLabel = if (sent) "TV Search" else "IR unavailable"
+                irPulseActive = sent
+                showNativeKeyboard = sent
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
     if (showNativeKeyboard) {
-        NativeKeyboardSearchSheet(
+        TvSearchControlSheet(
             onDismiss = { showNativeKeyboard = false },
-            onCharTyped = { ch ->
-                irController.sendChar(ch)
-                lastActionLabel = "Typed '$ch'"
-                irPulseActive = true
-            },
-            onBackspace = {
-                transmit(RemoteKey.KEYBOARD_BACKSPACE, "Backspace")
-            },
-            onSearchSubmit = {
-                transmit(RemoteKey.KEYBOARD_ENTER, "Search")
-                showNativeKeyboard = false
-            }
+            onUp = { transmit(RemoteKey.DPAD_UP, "Search: Up") },
+            onDown = { transmit(RemoteKey.DPAD_DOWN, "Search: Down") },
+            onLeft = { transmit(RemoteKey.DPAD_LEFT, "Search: Left") },
+            onRight = { transmit(RemoteKey.DPAD_RIGHT, "Search: Right") },
+            onSelect = { transmit(RemoteKey.DPAD_OK, "Search: Select") },
+            onBack = { transmit(RemoteKey.BACK, "Search: Back") }
         )
     }
 
@@ -363,22 +353,16 @@ fun RemoteScreen(irController: IrController) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NativeKeyboardSearchSheet(
+private fun TvSearchControlSheet(
     onDismiss: () -> Unit,
-    onCharTyped: (Char) -> Unit,
-    onBackspace: () -> Unit,
-    onSearchSubmit: () -> Unit
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onSelect: () -> Unit,
+    onBack: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    var textValue by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        delay(120)
-        focusRequester.requestFocus()
-        keyboardController?.show()
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -390,84 +374,84 @@ private fun NativeKeyboardSearchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Text(
+                text = "TV Search Controls",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = OpColors.DeepInk
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Use the TV's on-screen keyboard. Tap the arrows to move and OK to select a letter. Phone keyboard text cannot be sent through an IR blaster.",
+                fontSize = 12.sp,
+                color = OpColors.MutedSlate
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+
+            SearchControlKey("↑", "Move up", onUp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "App Search & Type",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OpColors.DeepInk
-                    )
-                    Text(
-                        text = "Opens TV app search bar • Type with Android keyboard",
-                        fontSize = 11.sp,
-                        color = OpColors.MutedSlate
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(OpColors.InnerSurface)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = OpColors.DeepInk,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                SearchControlKey("←", "Move left", onLeft)
+                Spacer(modifier = Modifier.width(12.dp))
+                SearchControlKey("OK", "Select", onSelect, wide = true)
+                Spacer(modifier = Modifier.width(12.dp))
+                SearchControlKey("→", "Move right", onRight)
             }
+            SearchControlKey("↓", "Move down", onDown)
 
             Spacer(modifier = Modifier.height(12.dp))
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(14.dp),
+                color = OpColors.InnerSurface,
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("Back", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OpColors.DeepInk)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                color = OpColors.VibrantPurple.copy(alpha = 0.10f),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("Close controls", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OpColors.VibrantPurple)
+                }
+            }
+        }
+    }
+}
 
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { updated ->
-                    if (updated.length > textValue.length) {
-                        val added = updated.substring(textValue.length)
-                        added.forEach { ch -> onCharTyped(ch) }
-                    } else if (updated.length < textValue.length) {
-                        repeat(textValue.length - updated.length) { onBackspace() }
-                    }
-                    textValue = updated
-                },
-                placeholder = {
-                    Text("Search YouTube, MovieBox, apps...", color = OpColors.MutedSlate, fontSize = 14.sp)
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = OpColors.VibrantPurple
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = OpColors.InnerSurface,
-                    unfocusedContainerColor = OpColors.InnerSurface,
-                    focusedBorderColor = OpColors.VibrantPurple,
-                    unfocusedBorderColor = OpColors.SoftBorder,
-                    focusedTextColor = OpColors.DeepInk,
-                    unfocusedTextColor = OpColors.DeepInk
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
+@Composable
+private fun SearchControlKey(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    wide: Boolean = false
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = OpColors.InnerSurface,
+        shadowElevation = 2.dp,
+        modifier = Modifier.size(width = if (wide) 76.dp else 54.dp, height = 48.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = if (wide) 13.sp else 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = OpColors.DeepInk
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
