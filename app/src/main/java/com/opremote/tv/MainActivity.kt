@@ -13,6 +13,7 @@ import com.opremote.tv.ir.IrController
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.RemoteScreen
 import com.opremote.tv.ui.theme.OPRemoteTheme
+import com.opremote.tv.util.AppLogger
 import com.opremote.tv.wifi.AndroidTvRemoteManager
 import java.io.File
 
@@ -42,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private fun handlePackageInstallerIntent(intent: Intent?) {
         if (intent?.action != OtaUpdater.ACTION_INSTALL_STATUS) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
+        val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        AppLogger.log("OTA", "PackageInstaller status=$status msg=$msg")
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -58,9 +61,7 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "OP Remote updated!", Toast.LENGTH_SHORT).show()
             }
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    ?: "Installer status $status"
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, msg ?: "Installer status $status", Toast.LENGTH_LONG).show()
                 launchFallbackFileProviderInstall()
             }
         }

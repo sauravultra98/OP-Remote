@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.opremote.tv.util.AppLogger
 
 enum class RemoteKey {
     POWER,
@@ -71,12 +72,17 @@ class IrController(context: Context) {
     }
 
     private fun transmitNec(address16: Int, command8: Int): Boolean {
-        if (!hasIrBlaster) return false
+        if (!hasIrBlaster) {
+            AppLogger.log("IR", "No IR blaster hardware; skipped cmd=0x${command8.toString(16)}")
+            return false
+        }
         return try {
             val pattern = encodeNecPattern(address16, command8)
             irManager?.transmit(CARRIER_HZ, pattern)
+            AppLogger.log("IR", "Sent NEC 0x${address16.toString(16)} cmd=0x${command8.toString(16)}")
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.log("IR", "Transmit failed: ${e.message}")
             false
         }
     }

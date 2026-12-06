@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.view.KeyEvent
 import com.opremote.tv.BuildConfig
+import com.opremote.tv.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -347,6 +348,7 @@ class AndroidTvRemoteManager(private val context: Context) {
             remoteOut = out
             _connectionState.value = WifiConnectionState.CONNECTED
             _statusMessage.value = "Connected via Wi-Fi"
+            AppLogger.log("WIFI", "Connected remote session to $ip:$REMOTE_PORT")
 
             readerJob = scope.launch {
                 try {
@@ -379,18 +381,23 @@ class AndroidTvRemoteManager(private val context: Context) {
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLogger.log("WIFI", "Reader disconnected: ${e.message}")
                     _connectionState.value = WifiConnectionState.DISCONNECTED
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.log("WIFI", "Connect failed ($ip): ${e.message}")
             disconnectRemote()
             _connectionState.value = WifiConnectionState.DISCONNECTED
         }
     }
 
     fun sendKeyCode(keyCode: Int): Boolean {
-        val out = remoteOut ?: return false
+        val out = remoteOut ?: run {
+            AppLogger.log("WIFI", "Skipped keyCode=$keyCode (not connected)")
+            return false
+        }
         scope.launch {
             sendMutex.withLock {
                 sendKeyCodeLocked(out, keyCode)
@@ -400,7 +407,10 @@ class AndroidTvRemoteManager(private val context: Context) {
     }
 
     fun sendText(text: String): Boolean {
-        val out = remoteOut ?: return false
+        val out = remoteOut ?: run {
+            AppLogger.log("WIFI", "Skipped text (not connected)")
+            return false
+        }
         val codes = text.mapNotNull { keyCodeForChar(it) }
         if (codes.isEmpty()) return false
         scope.launch {
@@ -435,7 +445,9 @@ class AndroidTvRemoteManager(private val context: Context) {
             synchronized(this@AndroidTvRemoteManager) {
                 ProtoWire.writeLengthDelimitedFrame(out, up)
             }
-        } catch (_: Exception) {
+            AppLogger.log("WIFI", "Sent keyCode=$keyCode")
+        } catch (e: Exception) {
+            AppLogger.log("WIFI", "Send keyCode=$keyCode failed: ${e.message}")
             _connectionState.value = WifiConnectionState.DISCONNECTED
         }
     }
