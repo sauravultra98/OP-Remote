@@ -6,19 +6,20 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import com.opremote.tv.BuildConfig
 import com.opremote.tv.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -30,6 +31,7 @@ data class OtaUpdateInfo(
 )
 
 object OtaUpdater {
+    const val ACTION_INSTALL_STATUS = "com.opremote.tv.OTA_INSTALL_STATUS"
     private const val CHANNEL_ID = "op_remote_ota"
     private const val NOTIFICATION_ID = 1001
     private const val RELEASES_API =
@@ -175,18 +177,33 @@ object OtaUpdater {
         }
 
         try {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            withContext(Dispatchers.IO) {
+                val installer = context.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL
+                )
+                val sessionId = installer.createSession(params)
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, apkFile.length()).use { out ->
+                        FileInputStream(apkFile).use { input ->
+                            input.copyTo(out)
+                        }
+                        session.fsync(out)
+                    }
+                    val callbackIntent = Intent(context, MainActivity::class.java).apply {
+                        action = ACTION_INSTALL_STATUS
+                    }
+                    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                    } else {
+                        PendingIntent.FLAG_UPDATE_CURRENT
+                    }
+                    val statusIntent = PendingIntent.getActivity(context, sessionId, callbackIntent, flags)
+                    session.commit(statusIntent.intentSender)
+                }
             }
-            context.startActivity(installIntent)
         } catch (e: Exception) {
-            onError("Could not open installer: ${e.message ?: "unknown error"}")
+            onError("Installer error: ${e.message ?: "unknown error"}")
         }
     }
 
