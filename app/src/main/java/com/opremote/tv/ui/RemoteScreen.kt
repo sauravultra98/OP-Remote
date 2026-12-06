@@ -146,7 +146,7 @@ fun RemoteScreen(irController: IrController) {
         irController.sendKey(key)
         irController.triggerStepHaptic()
         volumePercent = updated
-        lastSentVolumePercent = updated
+        lastSentVolumePercent = updated.toInt()
         lastActionLabel = "Volume ${volumePercent.toInt()}%"
         irPulseActive = true
     }
