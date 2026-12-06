@@ -32,6 +32,8 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -335,7 +337,10 @@ class AndroidTvRemoteManager(private val context: Context) {
         _connectionState.value = WifiConnectionState.CONNECTING
         try {
             val sslCtx = createSslContext()
-            val socket = sslCtx.socketFactory.createSocket(ip, REMOTE_PORT) as SSLSocket
+            val plain = Socket().apply {
+                connect(InetSocketAddress(ip, REMOTE_PORT), 3500)
+            }
+            val socket = sslCtx.socketFactory.createSocket(plain, ip, REMOTE_PORT, true) as SSLSocket
             socket.soTimeout = 0
             socket.startHandshake()
 
@@ -444,6 +449,55 @@ class AndroidTvRemoteManager(private val context: Context) {
             AppLogger.log("WIFI", "Connect failed ($ip): ${e.message}")
             disconnectRemote()
             _connectionState.value = WifiConnectionState.DISCONNECTED
+            rediscoverPairedTvAndConnect(ip)
+        }
+    }
+
+    private fun rediscoverPairedTvAndConnect(failedIp: String) {
+        val targetName = prefs.getString(PREF_TV_NAME, null) ?: return
+        try {
+            val manager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+            var resolvedOnce = false
+            var outerListener: NsdManager.DiscoveryListener? = null
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(regType: String) {}
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    if (resolvedOnce || !service.serviceType.contains("androidtvremote2")) return
+                    @Suppress("DEPRECATION")
+                    manager.resolveService(service, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {}
+                        override fun onServiceResolved(resolved: NsdServiceInfo) {
+                            if (resolvedOnce) return
+                            @Suppress("DEPRECATION")
+                            val newIp = resolved.host?.hostAddress ?: return
+                            val name = resolved.serviceName.ifBlank { "OnePlus TV" }
+                            if (name.equals(targetName, ignoreCase = true) && newIp != failedIp) {
+                                resolvedOnce = true
+                                prefs.edit().putString(PREF_TV_IP, newIp).apply()
+                                AppLogger.log("WIFI", "Rediscovered $name at new IP $newIp")
+                                try {
+                                    outerListener?.let { manager.stopServiceDiscovery(it) }
+                                } catch (_: Exception) {}
+                                autoConnectIfPaired()
+                            }
+                        }
+                    })
+                }
+                override fun onServiceLost(service: NsdServiceInfo) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            }
+            outerListener = listener
+            manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            scope.launch {
+                kotlinx.coroutines.delay(5000)
+                try {
+                    manager.stopServiceDiscovery(listener)
+                } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+            // Ignore mDNS rediscovery errors
         }
     }
 
