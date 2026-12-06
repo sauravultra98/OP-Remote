@@ -422,13 +422,18 @@ class AndroidTvRemoteManager(private val context: Context) {
                         val imeKeyBytes = fields[20]?.firstOrNull() as? ByteArray
                         if (imeKeyBytes != null) {
                             val f20 = ProtoWire.parseFields(imeKeyBytes)
+                            val appInfoBytes = f20[1]?.firstOrNull() as? ByteArray
+                            if (appInfoBytes != null) {
+                                val af = ProtoWire.parseFields(appInfoBytes)
+                                (af[1]?.firstOrNull() as? Long)?.let { imeCounter = it.toInt() }
+                            }
                             val statusBytes = f20[2]?.firstOrNull() as? ByteArray
                             if (statusBytes != null) {
                                 val sf = ProtoWire.parseFields(statusBytes)
                                 (sf[1]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
-                                imeSessionActive = true
-                                AppLogger.log("WIFI", "TV IME f20 (ime=$imeCounter field=$fieldCounter)")
                             }
+                            imeSessionActive = true
+                            AppLogger.log("WIFI", "TV IME f20 (ime=$imeCounter field=$fieldCounter)")
                         }
                         // Track IME counter from RemoteImeBatchEdit (field 21)
                         val imeBatchBytes = fields[21]?.firstOrNull() as? ByteArray
@@ -439,17 +444,17 @@ class AndroidTvRemoteManager(private val context: Context) {
                             imeSessionActive = true
                             AppLogger.log("WIFI", "TV IME f21 (ime=$imeCounter field=$fieldCounter)")
                         }
-                        // Track IME counter from RemoteImeShowRequest (field 22)
+                        // Track IME counter from RemoteImeShowRequest (field 22 -> field 2 is RemoteTextFieldStatus)
                         val imeShowBytes = fields[22]?.firstOrNull() as? ByteArray
                         if (imeShowBytes != null) {
                             val imeFields = ProtoWire.parseFields(imeShowBytes)
-                            val statusBytes = imeFields[1]?.firstOrNull() as? ByteArray
+                            val statusBytes = imeFields[2]?.firstOrNull() as? ByteArray
                             if (statusBytes != null) {
                                 val sf = ProtoWire.parseFields(statusBytes)
                                 (sf[1]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
-                                imeSessionActive = true
-                                AppLogger.log("WIFI", "TV IME f22 (ime=$imeCounter field=$fieldCounter)")
                             }
+                            imeSessionActive = true
+                            AppLogger.log("WIFI", "TV IME f22 (ime=$imeCounter field=$fieldCounter)")
                         }
                         // Parse RemoteSetVolumeLevel (field 50)
                         val volBytes = fields[50]?.firstOrNull() as? ByteArray
@@ -598,7 +603,6 @@ class AndroidTvRemoteManager(private val context: Context) {
                     synchronized(this@AndroidTvRemoteManager) {
                         ProtoWire.writeLengthDelimitedFrame(out, batch)
                     }
-                    imeCounter++
                     AppLogger.log("WIFI", "Sent IME text='$text' (ime=$imeCounter field=$fieldCounter)")
                 } catch (e: Exception) {
                     AppLogger.log("WIFI", "IME text failed: ${e.message}")
