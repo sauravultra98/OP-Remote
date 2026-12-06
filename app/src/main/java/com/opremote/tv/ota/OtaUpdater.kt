@@ -56,18 +56,27 @@ object OtaUpdater {
             }
 
             val assets = json.optJSONArray("assets")
-            var apkUrl = json.optString("html_url", "")
+            // Never fall back to the GitHub release webpage: it is HTML, not an APK.
+            // DownloadManager would otherwise send that page to a browser instead of the installer.
+            var apkUrl = ""
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
+                    val assetName = asset.optString("name", "")
                     val url = asset.optString("browser_download_url", "")
-                    if (url.endsWith(".apk")) {
+                    val contentType = asset.optString("content_type", "")
+                    if (
+                        assetName.endsWith(".apk", ignoreCase = true) &&
+                        url.startsWith("https://github.com/") &&
+                        (contentType == "application/vnd.android.package-archive" || contentType.isBlank())
+                    ) {
                         apkUrl = url
                         break
                     }
                 }
             }
 
+            // A release without an APK is not an installable update.
             if (apkUrl.isBlank()) return@withContext null
 
             val info = OtaUpdateInfo(
