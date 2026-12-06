@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.view.KeyEvent
 import com.opremote.tv.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +15,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
@@ -26,6 +31,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
+import java.util.Date
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -457,38 +463,59 @@ class AndroidTvRemoteManager(private val context: Context) {
         }
     }
 
-    private fun getOrCreateClientCertificate(): X509Certificate {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = ks.getCertificate(KEY_ALIAS) as? X509Certificate
-        if (existing != null) return existing
+    private fun loadOrCreateKeyStore(): KeyStore {
+        val ksFile = File(context.filesDir, "op_remote_tv.p12")
+        val pass = "opremote".toCharArray()
+        val ks = KeyStore.getInstance("PKCS12")
 
-        val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        if (ksFile.exists()) {
+            try {
+                FileInputStream(ksFile).use { ks.load(it, pass) }
+                if (ks.getCertificate(KEY_ALIAS) is X509Certificate) {
+                    return ks
+                }
+            } catch (_: Exception) {
+                ksFile.delete()
+            }
+        }
+
+        ks.load(null, pass)
+        val kpg = KeyPairGenerator.getInstance("RSA")
+        kpg.initialize(2048, SecureRandom())
+        val keyPair = kpg.generateKeyPair()
+
+        val subject = X500Name("CN=OP Remote, O=OPRemote, C=US")
+        val now = System.currentTimeMillis()
+        val notBefore = Date(now - 86_400_000L)
+        val notAfter = Date(now + 10L * 365 * 86_400_000L)
+        val serial = BigInteger.valueOf(now)
+
+        val certBuilder = JcaX509v3CertificateBuilder(
+            subject,
+            serial,
+            notBefore,
+            notAfter,
+            subject,
+            keyPair.public
         )
-            .setKeySize(2048)
-            .setDigests(
-                KeyProperties.DIGEST_NONE,
-                KeyProperties.DIGEST_SHA256,
-                KeyProperties.DIGEST_SHA384,
-                KeyProperties.DIGEST_SHA512
-            )
-            .setSignaturePaddings(
-                KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
-                KeyProperties.SIGNATURE_PADDING_RSA_PSS
-            )
-            .build()
-        kpg.initialize(spec)
-        kpg.generateKeyPair()
+        val signer = JcaContentSignerBuilder("SHA256WithRSA").build(keyPair.private)
+        val cert = JcaX509CertificateConverter().getCertificate(certBuilder.build(signer))
+
+        ks.setKeyEntry(KEY_ALIAS, keyPair.private, pass, arrayOf(cert))
+        FileOutputStream(ksFile).use { ks.store(it, pass) }
+        return ks
+    }
+
+    private fun getOrCreateClientCertificate(): X509Certificate {
+        val ks = loadOrCreateKeyStore()
         return ks.getCertificate(KEY_ALIAS) as X509Certificate
     }
 
     private fun createSslContext(): SSLContext {
-        getOrCreateClientCertificate()
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val ks = loadOrCreateKeyStore()
+        val pass = "opremote".toCharArray()
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
-            init(ks, null)
+            init(ks, pass)
         }
         val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
