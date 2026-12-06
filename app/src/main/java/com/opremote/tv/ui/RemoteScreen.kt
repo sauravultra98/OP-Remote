@@ -391,7 +391,10 @@ fun RemoteScreen(
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
             onKeyboardClick = {
-                transmit(RemoteKey.SEARCH, "Search & Type")
+                if (wifiState == WifiConnectionState.CONNECTED) {
+                    wifiManager.sendKeyCode(AndroidTvRemoteManager.KeyCodes.SLASH)
+                }
+                lastActionLabel = "App Search"
                 showNativeKeyboard = true
             },
             modifier = Modifier.align(Alignment.BottomCenter)

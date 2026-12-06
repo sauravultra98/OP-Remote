@@ -561,6 +561,7 @@ class AndroidTvRemoteManager(private val context: Context) {
         const val MUTE = KeyEvent.KEYCODE_VOLUME_MUTE
         const val SETTINGS = KeyEvent.KEYCODE_SETTINGS
         const val SEARCH = KeyEvent.KEYCODE_SEARCH
+        const val SLASH = KeyEvent.KEYCODE_SLASH
         const val ENTER = KeyEvent.KEYCODE_ENTER
         const val DEL = KeyEvent.KEYCODE_DEL
     }

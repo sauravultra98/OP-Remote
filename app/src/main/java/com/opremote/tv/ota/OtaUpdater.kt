@@ -181,7 +181,9 @@ object OtaUpdater {
                 val installer = context.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL
-                )
+                ).apply {
+                    setAppPackageName(context.packageName)
+                }
                 val sessionId = installer.createSession(params)
                 installer.openSession(sessionId).use { session ->
                     session.openWrite("base.apk", 0, apkFile.length()).use { out ->

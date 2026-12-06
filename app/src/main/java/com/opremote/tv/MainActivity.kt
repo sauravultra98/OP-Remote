@@ -8,11 +8,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import com.opremote.tv.ir.IrController
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.RemoteScreen
 import com.opremote.tv.ui.theme.OPRemoteTheme
 import com.opremote.tv.wifi.AndroidTvRemoteManager
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,18 +57,27 @@ class MainActivity : ComponentActivity() {
             PackageInstaller.STATUS_SUCCESS -> {
                 Toast.makeText(this, "OP Remote updated!", Toast.LENGTH_SHORT).show()
             }
-            PackageInstaller.STATUS_FAILURE_CONFLICT -> {
-                Toast.makeText(
-                    this,
-                    "Signature conflict with installed app. Uninstall old version once, then install latest.",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    ?: "Update failed (status $status)"
+                    ?: "Installer status $status"
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                launchFallbackFileProviderInstall()
             }
+        }
+    }
+
+    private fun launchFallbackFileProviderInstall() {
+        val apkFile = File(cacheDir, "op_remote_update.apk")
+        if (!apkFile.exists()) return
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val fallback = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(fallback)
+        } catch (_: Exception) {
+            // Ignore if fallback cannot be launched
         }
     }
 }
