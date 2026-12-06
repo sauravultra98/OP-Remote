@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -62,12 +66,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -329,11 +337,8 @@ fun RemoteScreen(irController: IrController) {
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
             onKeyboardClick = {
-                // Open the TV's own search UI. Text typed on the phone cannot be
-                // injected into a TV over a basic IR blaster; use the remote controls
-                // below to operate the TV's on-screen keyboard.
                 val sent = irController.sendKey(RemoteKey.SEARCH)
-                lastActionLabel = if (sent) "TV Search" else "IR unavailable"
+                lastActionLabel = if (sent) "Search & Type" else "IR unavailable"
                 irPulseActive = sent
                 showNativeKeyboard = sent
             },
@@ -344,12 +349,16 @@ fun RemoteScreen(irController: IrController) {
     if (showNativeKeyboard) {
         TvSearchControlSheet(
             onDismiss = { showNativeKeyboard = false },
-            onUp = { transmit(RemoteKey.DPAD_UP, "Search: Up") },
-            onDown = { transmit(RemoteKey.DPAD_DOWN, "Search: Down") },
-            onLeft = { transmit(RemoteKey.DPAD_LEFT, "Search: Left") },
-            onRight = { transmit(RemoteKey.DPAD_RIGHT, "Search: Right") },
-            onSelect = { transmit(RemoteKey.DPAD_OK, "Search: Select") },
-            onBack = { transmit(RemoteKey.BACK, "Search: Back") }
+            onCharTyped = { ch ->
+                val sent = irController.sendChar(ch)
+                lastActionLabel = if (sent) "Typed '$ch'" else "IR unavailable"
+                irPulseActive = sent
+            },
+            onBackspace = { transmit(RemoteKey.KEYBOARD_BACKSPACE, "Backspace") },
+            onSearchSubmit = {
+                transmit(RemoteKey.KEYBOARD_ENTER, "Search")
+                showNativeKeyboard = false
+            }
         )
     }
 
@@ -367,14 +376,20 @@ fun RemoteScreen(irController: IrController) {
 @Composable
 private fun TvSearchControlSheet(
     onDismiss: () -> Unit,
-    onUp: () -> Unit,
-    onDown: () -> Unit,
-    onLeft: () -> Unit,
-    onRight: () -> Unit,
-    onSelect: () -> Unit,
-    onBack: () -> Unit
+    onCharTyped: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    onSearchSubmit: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var textValue by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        delay(180)
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -386,87 +401,86 @@ private fun TvSearchControlSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .imePadding()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = "TV Search Controls",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = OpColors.DeepInk
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Use the TV's on-screen keyboard. Tap the arrows to move and OK to select a letter. Phone keyboard text cannot be sent through an IR blaster.",
-                fontSize = 12.sp,
-                color = OpColors.MutedSlate
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-
-            SearchControlKey("↑", "Move up", onUp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SearchControlKey("←", "Move left", onLeft)
-                Spacer(modifier = Modifier.width(12.dp))
-                SearchControlKey("OK", "Select", onSelect, wide = true)
-                Spacer(modifier = Modifier.width(12.dp))
-                SearchControlKey("→", "Move right", onRight)
-            }
-            SearchControlKey("↓", "Move down", onDown)
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                onClick = onBack,
-                shape = RoundedCornerShape(14.dp),
-                color = OpColors.InnerSurface,
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("Back", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OpColors.DeepInk)
+                Column {
+                    Text(
+                        text = "Search & Type",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpColors.DeepInk
+                    )
+                    Text(
+                        text = "Type here to send characters to your TV",
+                        fontSize = 11.sp,
+                        color = OpColors.MutedSlate
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = OpColors.DeepInk
+                    )
                 }
             }
+
+            OutlinedTextField(
+                value = textValue,
+                onValueChange = { updated ->
+                    if (updated.length > textValue.length) {
+                        updated.substring(textValue.length).forEach(onCharTyped)
+                    } else if (updated.length < textValue.length) {
+                        repeat(textValue.length - updated.length) { onBackspace() }
+                    } else if (updated != textValue) {
+                        // Handle edits such as selecting and replacing existing text.
+                        onBackspace()
+                        updated.forEach(onCharTyped)
+                    }
+                    textValue = updated
+                },
+                placeholder = {
+                    Text("Search YouTube, apps, movies...", color = OpColors.MutedSlate, fontSize = 14.sp)
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = OpColors.VibrantPurple
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = OpColors.InnerSurface,
+                    unfocusedContainerColor = OpColors.InnerSurface,
+                    focusedBorderColor = OpColors.VibrantPurple,
+                    unfocusedBorderColor = OpColors.SoftBorder,
+                    focusedTextColor = OpColors.DeepInk,
+                    unfocusedTextColor = OpColors.DeepInk
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(14.dp),
-                color = OpColors.VibrantPurple.copy(alpha = 0.10f),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("Close controls", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OpColors.VibrantPurple)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchControlKey(
-    label: String,
-    description: String,
-    onClick: () -> Unit,
-    wide: Boolean = false
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = OpColors.InnerSurface,
-        shadowElevation = 2.dp,
-        modifier = Modifier.size(width = if (wide) 76.dp else 54.dp, height = 48.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
             Text(
-                text = label,
-                fontSize = if (wide) 13.sp else 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = OpColors.DeepInk
+                text = "Tip: this sends the TV remote's character commands; compatibility depends on the TV's IR input support.",
+                fontSize = 11.sp,
+                color = OpColors.MutedSlate
             )
         }
     }
 }
+
 
 @Composable
 private fun TopHeader(
