@@ -1,7 +1,5 @@
 package com.opremote.tv.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -247,8 +245,9 @@ fun AboutSheet(
                         if (updateInfo != null) {
                             Surface(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo!!.downloadUrl))
-                                    context.startActivity(intent)
+                                    val selectedUpdate = updateInfo ?: return@Surface
+                                    OtaUpdater.downloadUpdate(context, selectedUpdate)
+                                    statusMessage = "Downloading ${selectedUpdate.versionTag} in OP Remote..."
                                 },
                                 shape = RoundedCornerShape(16.dp),
                                 color = OpColors.BrightGreen,
@@ -258,7 +257,7 @@ fun AboutSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = "Download APK",
+                                        text = "Install Update",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
