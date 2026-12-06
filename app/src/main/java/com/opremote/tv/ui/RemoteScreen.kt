@@ -52,6 +52,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.components.AboutSheet
 import com.opremote.tv.ui.components.VolumeSliderCard
 import com.opremote.tv.ui.theme.OpColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,8 +91,9 @@ fun RemoteScreen(irController: IrController) {
 
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
-    var volumePercent by remember { mutableIntStateOf(44) }
+    var volumePercent by remember { mutableFloatStateOf(44f) }
     var lastSentVolumePercent by remember { mutableIntStateOf(44) }
+    var volumeSendJob by remember { mutableStateOf<Job?>(null) }
     var lastActionLabel by remember { mutableStateOf("Ready") }
     var irPulseActive by remember { mutableStateOf(false) }
     var showNativeKeyboard by remember { mutableStateOf(false) }
@@ -136,7 +139,7 @@ fun RemoteScreen(irController: IrController) {
 
     fun handleVolumeStep(delta: Int) {
         if (delta == 0) return
-        val updated = (volumePercent + delta * 4).coerceIn(1, 100)
+        val updated = (volumePercent + delta * 4f).coerceIn(1f, 100f)
         if (updated == volumePercent) return
         if (isMuted) isMuted = false
         val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
@@ -144,27 +147,36 @@ fun RemoteScreen(irController: IrController) {
         irController.triggerStepHaptic()
         volumePercent = updated
         lastSentVolumePercent = updated
-        lastActionLabel = "Volume $volumePercent%"
+        lastActionLabel = "Volume ${volumePercent.toInt()}%"
         irPulseActive = true
     }
 
     fun commitSliderVolume() {
-        val difference = volumePercent - lastSentVolumePercent
-        val steps = kotlin.math.round(difference / 4f).toInt()
-        if (steps == 0) {
-            volumePercent = lastSentVolumePercent
-            return
-        }
+        // Preserve the exact finger-selected thumb position; the TV receives discrete IR presses.
+        val target = volumePercent
+        val steps = kotlin.math.round((target - lastSentVolumePercent) / 4f).toInt()
+        if (steps == 0) return
+
+        volumeSendJob?.cancel()
         if (isMuted) isMuted = false
         val key = if (steps > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
-        repeat(kotlin.math.abs(steps)) {
-            irController.sendKey(key)
-            irController.triggerStepHaptic()
+        val direction = if (steps > 0) 1 else -1
+        val count = kotlin.math.abs(steps).coerceAtMost(25)
+
+        // Pace IR transmissions so they don't block the Compose UI or overwhelm the TV receiver.
+        volumeSendJob = scope.launch {
+            repeat(count) {
+                if (!irController.sendKey(key)) {
+                    lastActionLabel = "IR unavailable"
+                    return@launch
+                }
+                lastSentVolumePercent = (lastSentVolumePercent + direction * 4).coerceIn(1, 100)
+                irController.triggerStepHaptic()
+                irPulseActive = true
+                delay(85)
+            }
+            lastActionLabel = "Volume ${target.toInt()}%"
         }
-        lastSentVolumePercent = (lastSentVolumePercent + steps * 4).coerceIn(1, 100)
-        volumePercent = lastSentVolumePercent
-        lastActionLabel = "Volume $volumePercent%"
-        irPulseActive = true
     }
 
     Box(
@@ -286,7 +298,7 @@ fun RemoteScreen(irController: IrController) {
                             .fillMaxWidth()
                             .height(140.dp),
                         onVolumeStep = { delta -> handleVolumeStep(delta) },
-                        onVolumeChange = { value -> volumePercent = value.coerceIn(1, 100) },
+                        onVolumeChange = { value -> volumePercent = value.coerceIn(1f, 100f) },
                         onVolumeChangeFinished = { commitSliderVolume() }
                     )
 

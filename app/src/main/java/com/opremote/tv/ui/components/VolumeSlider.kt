@@ -1,6 +1,7 @@
 package com.opremote.tv.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,22 +28,21 @@ import kotlin.math.roundToInt
 
 @Composable
 fun VolumeSliderCard(
-    volumePercent: Int,
+    volumePercent: Float,
     isMuted: Boolean,
     modifier: Modifier = Modifier,
     onVolumeStep: (delta: Int) -> Unit,
-    onVolumeChange: (Int) -> Unit,
+    onVolumeChange: (Float) -> Unit,
     onVolumeChangeFinished: () -> Unit
 ) {
+    val safeVolume = volumePercent.coerceIn(1f, 100f)
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = OpColors.InnerSurface,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
             Row(
@@ -57,22 +57,20 @@ fun VolumeSliderCard(
                     color = if (isMuted) OpColors.CoralRed else OpColors.DeepInk
                 )
                 Text(
-                    text = "$volumePercent / 100",
+                    text = "${safeVolume.roundToInt()} / 100",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = OpColors.VibrantPurple
                 )
             }
-
             Slider(
-                value = volumePercent.coerceIn(1, 100).toFloat(),
-                onValueChange = { onVolumeChange(it.roundToInt().coerceIn(1, 100)) },
+                value = safeVolume,
+                onValueChange = onVolumeChange,
                 onValueChangeFinished = onVolumeChangeFinished,
                 valueRange = 1f..100f,
                 steps = 0,
                 modifier = Modifier.fillMaxWidth()
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -85,22 +83,11 @@ fun VolumeSliderCard(
                     shadowElevation = 2.dp,
                     modifier = Modifier.size(34.dp)
                 ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Volume down",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Volume down", tint = OpColors.DeepInk, modifier = Modifier.size(18.dp))
                     }
                 }
-
-                Text(
-                    text = if (isMuted) "Muted" else "Drag to adjust",
-                    fontSize = 11.sp,
-                    color = OpColors.MutedSlate
-                )
-
+                Text(if (isMuted) "Muted" else "Drag to adjust", fontSize = 11.sp, color = OpColors.MutedSlate)
                 Surface(
                     onClick = { onVolumeStep(1) },
                     shape = CircleShape,
@@ -108,13 +95,8 @@ fun VolumeSliderCard(
                     shadowElevation = 2.dp,
                     modifier = Modifier.size(34.dp)
                 ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Volume up",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Volume up", tint = OpColors.DeepInk, modifier = Modifier.size(18.dp))
                     }
                 }
             }
