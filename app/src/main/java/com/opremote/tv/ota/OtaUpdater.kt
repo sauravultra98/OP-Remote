@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.opremote.tv.BuildConfig
+import com.opremote.tv.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -127,7 +128,7 @@ object OtaUpdater {
             nm.createNotificationChannel(channel)
         }
 
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)).apply {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -140,7 +141,7 @@ object OtaUpdater {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("OP Remote Update Available (${info.versionTag})")
-            .setContentText("Tap to download the latest APK")
+            .setContentText("Open OP Remote to download and install the update")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
