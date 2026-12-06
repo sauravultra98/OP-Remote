@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -80,6 +82,7 @@ class AndroidTvRemoteManager(private val context: Context) {
     private var remoteSocket: SSLSocket? = null
     private var remoteOut: OutputStream? = null
     private var readerJob: Job? = null
+    private val sendMutex = Mutex()
 
     private var pairingSocket: SSLSocket? = null
     private var pairingOut: OutputStream? = null
@@ -389,44 +392,52 @@ class AndroidTvRemoteManager(private val context: Context) {
     fun sendKeyCode(keyCode: Int): Boolean {
         val out = remoteOut ?: return false
         scope.launch {
-            try {
-                val down = ProtoWire.buildMessage {
-                    ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
-                        ProtoWire.fieldVarint(this, 1, keyCode.toLong())
-                        ProtoWire.fieldVarint(this, 2, 1) // START_LONG (key down)
-                    })
-                }
-                val up = ProtoWire.buildMessage {
-                    ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
-                        ProtoWire.fieldVarint(this, 1, keyCode.toLong())
-                        ProtoWire.fieldVarint(this, 2, 2) // END_LONG (key up)
-                    })
-                }
-                synchronized(this@AndroidTvRemoteManager) {
-                    ProtoWire.writeLengthDelimitedFrame(out, down)
-                }
-                kotlinx.coroutines.delay(25)
-                synchronized(this@AndroidTvRemoteManager) {
-                    ProtoWire.writeLengthDelimitedFrame(out, up)
-                }
-            } catch (_: Exception) {
-                _connectionState.value = WifiConnectionState.DISCONNECTED
+            sendMutex.withLock {
+                sendKeyCodeLocked(out, keyCode)
             }
         }
         return true
     }
 
     fun sendText(text: String): Boolean {
-        if (remoteOut == null) return false
-        var sentAny = false
-        text.forEach { ch ->
-            val kc = keyCodeForChar(ch)
-            if (kc != null) {
-                sendKeyCode(kc)
-                sentAny = true
+        val out = remoteOut ?: return false
+        val codes = text.mapNotNull { keyCodeForChar(it) }
+        if (codes.isEmpty()) return false
+        scope.launch {
+            sendMutex.withLock {
+                codes.forEach { kc ->
+                    sendKeyCodeLocked(out, kc)
+                    kotlinx.coroutines.delay(15)
+                }
             }
         }
-        return sentAny
+        return true
+    }
+
+    private suspend fun sendKeyCodeLocked(out: OutputStream, keyCode: Int) {
+        try {
+            val down = ProtoWire.buildMessage {
+                ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, keyCode.toLong())
+                    ProtoWire.fieldVarint(this, 2, 1) // START_LONG (key down)
+                })
+            }
+            val up = ProtoWire.buildMessage {
+                ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, keyCode.toLong())
+                    ProtoWire.fieldVarint(this, 2, 2) // END_LONG (key up)
+                })
+            }
+            synchronized(this@AndroidTvRemoteManager) {
+                ProtoWire.writeLengthDelimitedFrame(out, down)
+            }
+            kotlinx.coroutines.delay(25)
+            synchronized(this@AndroidTvRemoteManager) {
+                ProtoWire.writeLengthDelimitedFrame(out, up)
+            }
+        } catch (_: Exception) {
+            _connectionState.value = WifiConnectionState.DISCONNECTED
+        }
     }
 
     private fun keyCodeForChar(ch: Char): Int? {

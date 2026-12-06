@@ -1,5 +1,9 @@
 package com.opremote.tv.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Tv
@@ -40,9 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.opremote.tv.ui.theme.OpColors
 import com.opremote.tv.wifi.AndroidTvRemoteManager
 import com.opremote.tv.wifi.WifiConnectionState
@@ -53,6 +60,7 @@ fun WifiPairSheet(
     wifiManager: AndroidTvRemoteManager,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val connectionState by wifiManager.connectionState.collectAsState()
     val discoveredTvs by wifiManager.discoveredTvs.collectAsState()
@@ -61,6 +69,13 @@ fun WifiPairSheet(
 
     var manualIp by remember { mutableStateOf(wifiManager.savedTvIp ?: "") }
     var pinInput by remember { mutableStateOf("") }
+    var showScanner by remember { mutableStateOf(false) }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showScanner = true
+    }
 
     DisposableEffect(Unit) {
         wifiManager.startDiscovery()
@@ -192,13 +207,69 @@ fun WifiPairSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Enter TV Pairing Code",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = OpColors.DeepInk
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Enter TV Pairing Code",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OpColors.DeepInk
+                                )
+                                Surface(
+                                    onClick = {
+                                        if (showScanner) {
+                                            showScanner = false
+                                        } else {
+                                            val granted = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.CAMERA
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (granted) {
+                                                showScanner = true
+                                            } else {
+                                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = OpColors.VibrantPurple.copy(alpha = 0.1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CameraAlt,
+                                            contentDescription = "Scan TV Code",
+                                            tint = OpColors.VibrantPurple,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (showScanner) "Close Cam" else "Scan TV",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OpColors.VibrantPurple
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (showScanner) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                PinScannerView(
+                                    onCodeDetected = { code ->
+                                        pinInput = code
+                                        showScanner = false
+                                        wifiManager.submitPairingPin(code)
+                                    }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = pinInput,
                                 onValueChange = { if (it.length <= 6) pinInput = it.uppercase() },
