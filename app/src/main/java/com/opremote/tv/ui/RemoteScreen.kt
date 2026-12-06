@@ -233,7 +233,7 @@ fun RemoteScreen(
             repeat(count) {
                 val useWifi = wifiState == WifiConnectionState.CONNECTED && wifiCode != null
                 val sent = if (useWifi) {
-                    wifiManager.sendKeyCode(wifiCode!!)
+                    wifiManager.sendKeyCodeFast(wifiCode!!)
                 } else {
                     irController.sendKey(key)
                 }
@@ -242,10 +242,10 @@ fun RemoteScreen(
                     return@launch
                 }
                 lastSentVolumePercent = (lastSentVolumePercent + direction).coerceIn(0, 100)
-                irController.triggerStepHaptic()
                 irPulseActive = true
-                delay(if (useWifi) 35 else 65)
+                delay(if (useWifi) 12 else 55)
             }
+            irController.triggerStepHaptic()
             lastActionLabel = "Volume ${target.toInt()}%"
         }
     }
