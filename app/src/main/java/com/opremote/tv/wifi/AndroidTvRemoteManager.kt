@@ -47,7 +47,7 @@ enum class WifiConnectionState {
 class AndroidTvRemoteManager(private val context: Context) {
 
     private companion object {
-        const val KEY_ALIAS = "op_remote_tv_v2"
+        const val KEY_ALIAS = "op_remote_tv_v3"
         const val PREFS_NAME = "op_remote_wifi"
         const val PREF_TV_IP = "paired_tv_ip"
         const val PREF_TV_NAME = "paired_tv_name"
@@ -468,8 +468,16 @@ class AndroidTvRemoteManager(private val context: Context) {
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
             .setKeySize(2048)
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+            .setDigests(
+                KeyProperties.DIGEST_NONE,
+                KeyProperties.DIGEST_SHA256,
+                KeyProperties.DIGEST_SHA384,
+                KeyProperties.DIGEST_SHA512
+            )
+            .setSignaturePaddings(
+                KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
+                KeyProperties.SIGNATURE_PADDING_RSA_PSS
+            )
             .build()
         kpg.initialize(spec)
         kpg.generateKeyPair()
