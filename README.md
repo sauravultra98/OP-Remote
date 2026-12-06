@@ -2,6 +2,12 @@
 
 A clean, modern Android IR remote control app built with Jetpack Compose & Material 3 for OnePlus TVs using devices with a built-in IR blaster (`ConsumerIrManager`).
 
+## Screenshots
+
+| Home Remote | Full Keyboard | More Controls | TV IR Profiles |
+| :---: | :---: | :---: | :---: |
+| ![Home Remote](screenshots/01_home_remote.jpg) | ![Full Keyboard](screenshots/02_full_keyboard.jpg) | ![More Controls](screenshots/03_more_controls.jpg) | ![TV IR Profiles](screenshots/04_tv_profiles.jpg) |
+
 ## Features
 
 - **Clean, Uncluttered Homepage**: Soft sky-blue & white card UI with only essential controls on the main screen.
@@ -13,6 +19,8 @@ A clean, modern Android IR remote control app built with Jetpack Compose & Mater
 - **More Controls**: Tap the Grid button or `•••` to access Numpad (`0–9`), Media Playback (`Play/Pause`, `Rewind`, `Fast Forward`, `Stop`), `Input/Source`, `Menu`, `Settings`, and Color Keys.
 - **Multiple OnePlus TV IR Profiles**: Switch between `OnePlus Y1 / U1`, `OnePlus Q1 / Skyworth`, `OnePlus Y1S / Edge`, and `Android TV Universal` (38 kHz NEC).
 
-## Building
+## Download & Building
+
+Download the latest compiled APK from [**GitHub Releases**](https://github.com/sauravultra98/OP-Remote/releases/latest).
 
 Push to `main` to trigger the GitHub Actions workflow (`.github/workflows/build.yml`), which builds `OP-Remote-v1.0.0.apk` and publishes it to **GitHub Releases** and **Actions Artifacts**.
