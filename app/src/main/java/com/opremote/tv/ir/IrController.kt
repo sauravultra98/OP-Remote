@@ -19,6 +19,7 @@ enum class RemoteKey {
     DPAD_OK,
     BACK,
     HOME,
+    SETTINGS,
     SEARCH,
     KEYBOARD_ENTER,
     KEYBOARD_BACKSPACE,
@@ -123,6 +124,7 @@ class IrController(context: Context) {
             RemoteKey.DPAD_OK -> 0x21
             RemoteKey.BACK -> 0x43
             RemoteKey.HOME -> 0x41
+            RemoteKey.SETTINGS -> 0x45
             RemoteKey.SEARCH -> 0x0F
             RemoteKey.KEYBOARD_ENTER -> 0x21
             RemoteKey.KEYBOARD_BACKSPACE -> 0x43

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
@@ -167,6 +168,7 @@ fun RemoteScreen(
         RemoteKey.DPAD_OK -> AndroidTvRemoteManager.KeyCodes.DPAD_CENTER
         RemoteKey.BACK -> AndroidTvRemoteManager.KeyCodes.BACK
         RemoteKey.HOME -> AndroidTvRemoteManager.KeyCodes.HOME
+        RemoteKey.SETTINGS -> AndroidTvRemoteManager.KeyCodes.SETTINGS
         RemoteKey.SEARCH -> AndroidTvRemoteManager.KeyCodes.SEARCH
         RemoteKey.KEYBOARD_ENTER -> AndroidTvRemoteManager.KeyCodes.ENTER
         RemoteKey.KEYBOARD_BACKSPACE -> AndroidTvRemoteManager.KeyCodes.DEL
@@ -380,9 +382,10 @@ fun RemoteScreen(
             }
         }
 
-        // 4. Floating Bottom Bar (Power On/Off & Search+Native Keyboard)
+        // 4. Floating Bottom Bar (Settings | Power On/Off | Search+Native Keyboard)
         BottomFloatingBar(
             isTvOn = isTvOn,
+            onSettingsClick = { transmit(RemoteKey.SETTINGS, "TV Settings") },
             onPowerClick = {
                 isTvOn = !isTvOn
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
@@ -1016,6 +1019,7 @@ private fun DpadNavigationCluster(
 @Composable
 private fun BottomFloatingBar(
     isTvOn: Boolean,
+    onSettingsClick: () -> Unit,
     onPowerClick: () -> Unit,
     onKeyboardClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1023,7 +1027,7 @@ private fun BottomFloatingBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 36.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -1038,10 +1042,37 @@ private fun BottomFloatingBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Surface(
+                    onClick = onSettingsClick,
+                    shape = RoundedCornerShape(16.dp),
+                    color = OpColors.InnerSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "TV Settings",
+                            tint = OpColors.DeepInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Settings",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OpColors.DeepInk
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(64.dp))
+
                 Surface(
                     onClick = onKeyboardClick,
                     shape = RoundedCornerShape(16.dp),
@@ -1055,7 +1086,7 @@ private fun BottomFloatingBar(
                             imageVector = Icons.Rounded.Keyboard,
                             contentDescription = "Search & Native Keyboard",
                             tint = OpColors.VibrantPurple,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -1079,8 +1110,7 @@ private fun BottomFloatingBar(
                 color = if (isTvOn) OpColors.WarmAmber else OpColors.CoralRed
             ),
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = 18.dp, y = (-8).dp)
+                .offset(y = (-8).dp)
                 .size(60.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
