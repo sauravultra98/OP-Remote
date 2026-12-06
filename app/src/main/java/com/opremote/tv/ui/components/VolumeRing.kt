@@ -1,22 +1,25 @@
 package com.opremote.tv.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,22 +62,21 @@ fun VolumeRingCard(
         color = OpColors.InnerSurface,
         modifier = modifier
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            // Left: Rotary Volume Ring
             Box(
                 modifier = Modifier
-                    .size(98.dp)
+                    .size(110.dp)
                     .pointerInput(isMuted) {
                         detectDragGestures(
                             onDragStart = { offset ->
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                val angle = angleFromCenter(center, offset)
-                                val mapped = angleToPercent(angle)
+                                val mapped = angleToPercent(angleFromCenter(center, offset))
                                 if (mapped != null) {
                                     val newStep = (mapped / 4f).roundToInt()
                                     if (newStep != lastEmittedStep) {
@@ -88,8 +90,7 @@ fun VolumeRingCard(
                             onDrag = { change, _ ->
                                 change.consume()
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                val angle = angleFromCenter(center, change.position)
-                                val mapped = angleToPercent(angle)
+                                val mapped = angleToPercent(angleFromCenter(center, change.position))
                                 if (mapped != null) {
                                     dragVolume = mapped
                                     val newStep = (mapped / 4f).roundToInt()
@@ -111,7 +112,6 @@ fun VolumeRingCard(
                     val strokeWidth = 10.dp.toPx()
                     val arcSize = Size(size.width, size.height)
 
-                    // Background track arc (270 degrees starting at 135 deg)
                     drawArc(
                         color = Color(0xFFE0E7F2),
                         startAngle = 135f,
@@ -121,7 +121,6 @@ fun VolumeRingCard(
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                     )
 
-                    // Active volume progress arc
                     val activeBrush = if (isMuted) {
                         Brush.sweepGradient(listOf(OpColors.CoralRed, OpColors.CoralRed))
                     } else {
@@ -139,18 +138,13 @@ fun VolumeRingCard(
                         )
                     }
 
-                    // Thumb dot on the ring
                     val thumbAngleRad = ((135f + sweepAngle) * PI / 180.0)
                     val radius = size.width / 2f
                     val thumbCenter = Offset(
                         x = center.x + (radius * cos(thumbAngleRad)).toFloat(),
                         y = center.y + (radius * sin(thumbAngleRad)).toFloat()
                     )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 7.dp.toPx(),
-                        center = thumbCenter
-                    )
+                    drawCircle(color = Color.White, radius = 7.dp.toPx(), center = thumbCenter)
                     drawCircle(
                         color = if (isMuted) OpColors.CoralRed else OpColors.VibrantPurple,
                         radius = 4.dp.toPx(),
@@ -161,7 +155,7 @@ fun VolumeRingCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = if (isMuted) "MUTE" else "$displayPercent%",
-                        fontSize = if (isMuted) 13.sp else 16.sp,
+                        fontSize = if (isMuted) 13.sp else 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isMuted) OpColors.CoralRed else OpColors.DeepInk
                     )
@@ -174,42 +168,76 @@ fun VolumeRingCard(
                 }
             }
 
-            // Quick - / + tap buttons with haptic feedback
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Right: Volume Slider + Quick - / + Buttons
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
             ) {
-                Surface(
-                    onClick = { onVolumeStep(-1) },
-                    shape = CircleShape,
-                    color = OpColors.CardWhite,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(30.dp)
+                Slider(
+                    value = dragVolume,
+                    onValueChange = { newValue ->
+                        dragVolume = newValue
+                        val newStep = (newValue / 4f).roundToInt()
+                        if (newStep != lastEmittedStep) {
+                            val delta = newStep - lastEmittedStep
+                            lastEmittedStep = newStep
+                            onVolumeStep(delta)
+                        }
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isMuted) OpColors.CoralRed else OpColors.VibrantPurple,
+                        activeTrackColor = if (isMuted) OpColors.CoralRed else OpColors.BrightGreen,
+                        inactiveTrackColor = Color(0xFFE0E7F2)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Volume Down",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    Surface(
+                        onClick = { onVolumeStep(-1) },
+                        shape = CircleShape,
+                        color = OpColors.CardWhite,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "Volume Down",
+                                tint = OpColors.DeepInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
-                }
-                Surface(
-                    onClick = { onVolumeStep(1) },
-                    shape = CircleShape,
-                    color = OpColors.CardWhite,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Volume Up",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(16.dp)
-                        )
+
+                    Text(
+                        text = "Slide or Tap",
+                        fontSize = 11.sp,
+                        color = OpColors.MutedSlate
+                    )
+
+                    Surface(
+                        onClick = { onVolumeStep(1) },
+                        shape = CircleShape,
+                        color = OpColors.CardWhite,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Volume Up",
+                                tint = OpColors.DeepInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -226,11 +254,10 @@ private fun angleFromCenter(center: Offset, point: Offset): Float {
 }
 
 private fun angleToPercent(deg: Float): Float? {
-    // Arc spans 135 deg -> 405 deg (i.e. 135..360 and 0..45)
     val adjusted = when {
         deg >= 135f -> deg - 135f
         deg <= 45f -> deg + 225f
-        else -> return null // dead zone at bottom (45..135)
+        else -> return null
     }
     return ((adjusted / 270f) * 100f).coerceIn(0f, 100f)
 }

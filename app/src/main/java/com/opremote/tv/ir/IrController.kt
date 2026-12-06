@@ -13,10 +13,11 @@ enum class TvProfile(
     val address16: Int,
     val carrierHz: Int = 38000
 ) {
-    ONEPLUS_Y_U("OnePlus Y1 / U1 (NEC)", "Y1 / U1", 0x04FB),
-    ONEPLUS_Q_SKYWORTH("OnePlus Q1 / Skyworth", "Q1 / Pro", 0x0E0E),
-    ONEPLUS_Y1S_TCL("OnePlus Y1S / Edge", "Y1S / Edge", 0x40BF),
-    ANDROID_TV_ALT("Android TV Universal", "Universal", 0x1818)
+    ONEPLUS_Y1S("OnePlus Y1S (TCL/MStar)", "Y1S", 0x40BF),
+    ONEPLUS_Y1S_SKYWORTH("OnePlus Y1S Alt (Skyworth)", "Y1S Alt", 0x0E0E),
+    ONEPLUS_Y1_U1("OnePlus Y1 / U1 (NEC)", "Y1 / U1", 0x04FB),
+    ONEPLUS_CHANGHONG("OnePlus / Changhong", "Changhong", 0x4040),
+    ANDROID_TV_GENERIC("Android TV Universal", "Universal", 0x00FF)
 }
 
 enum class RemoteKey {
@@ -25,8 +26,6 @@ enum class RemoteKey {
     MUTE,
     VOL_UP,
     VOL_DOWN,
-    CH_UP,
-    CH_DOWN,
     DPAD_UP,
     DPAD_DOWN,
     DPAD_LEFT,
@@ -34,27 +33,6 @@ enum class RemoteKey {
     DPAD_OK,
     BACK,
     HOME,
-    MENU,
-    SOURCE,
-    SETTINGS,
-    PLAY_PAUSE,
-    REWIND,
-    FAST_FORWARD,
-    STOP,
-    NUM_0,
-    NUM_1,
-    NUM_2,
-    NUM_3,
-    NUM_4,
-    NUM_5,
-    NUM_6,
-    NUM_7,
-    NUM_8,
-    NUM_9,
-    RED,
-    GREEN,
-    YELLOW,
-    BLUE,
     KEYBOARD_ENTER,
     KEYBOARD_BACKSPACE,
     KEYBOARD_SPACE
@@ -79,32 +57,21 @@ class IrController(private val context: Context) {
             false
         }
 
-    var activeProfile: TvProfile = TvProfile.ONEPLUS_Y_U
+    var activeProfile: TvProfile = TvProfile.ONEPLUS_Y1S
 
-    fun sendKey(key: RemoteKey): Boolean {
+    fun sendKey(key: RemoteKey, profile: TvProfile = activeProfile): Boolean {
         triggerHaptic()
-        val command = commandCodeFor(key, activeProfile)
-        return transmitNec(activeProfile.address16, command, activeProfile.carrierHz)
+        val command = commandCodeFor(key, profile)
+        return transmitNec(profile.address16, command, profile.carrierHz)
     }
 
     fun sendChar(ch: Char): Boolean {
         triggerHaptic()
         val command = when (ch.lowercaseChar()) {
-            '0' -> commandCodeFor(RemoteKey.NUM_0, activeProfile)
-            '1' -> commandCodeFor(RemoteKey.NUM_1, activeProfile)
-            '2' -> commandCodeFor(RemoteKey.NUM_2, activeProfile)
-            '3' -> commandCodeFor(RemoteKey.NUM_3, activeProfile)
-            '4' -> commandCodeFor(RemoteKey.NUM_4, activeProfile)
-            '5' -> commandCodeFor(RemoteKey.NUM_5, activeProfile)
-            '6' -> commandCodeFor(RemoteKey.NUM_6, activeProfile)
-            '7' -> commandCodeFor(RemoteKey.NUM_7, activeProfile)
-            '8' -> commandCodeFor(RemoteKey.NUM_8, activeProfile)
-            '9' -> commandCodeFor(RemoteKey.NUM_9, activeProfile)
             ' ' -> commandCodeFor(RemoteKey.KEYBOARD_SPACE, activeProfile)
             '\n' -> commandCodeFor(RemoteKey.KEYBOARD_ENTER, activeProfile)
             '\b' -> commandCodeFor(RemoteKey.KEYBOARD_BACKSPACE, activeProfile)
             else -> {
-                // Map ASCII printable characters deterministically in extended NEC space
                 val code = ch.code and 0xFF
                 0x80 or (code and 0x7F)
             }
@@ -126,9 +93,10 @@ class IrController(private val context: Context) {
     /**
      * Encodes a 32-bit NEC frame into microsecond mark/space intervals:
      * Leader (9000us mark, 4500us space)
-     * + 16-bit address (LSB first)
-     * + 8-bit command (LSB first)
-     * + 8-bit inverted command (LSB first)
+     * + High address byte (sent first, LSB first within byte)
+     * + Low address byte (sent second, LSB first within byte)
+     * + Command byte (LSB first)
+     * + Inverted command byte (LSB first)
      * + Stop pulse (560us mark)
      */
     private fun encodeNecPattern(address16: Int, command8: Int): IntArray {
@@ -136,124 +104,39 @@ class IrController(private val context: Context) {
         pulses.add(9000)
         pulses.add(4500)
 
-        val addrLow = address16 and 0xFF
-        val addrHigh = (address16 shr 8) and 0xFF
+        val addrFirstByte = (address16 shr 8) and 0xFF
+        val addrSecondByte = address16 and 0xFF
         val cmd = command8 and 0xFF
         val cmdInv = cmd.inv() and 0xFF
 
-        appendByteLsbFirst(pulses, addrLow)
-        appendByteLsbFirst(pulses, addrHigh)
+        appendByteLsbFirst(pulses, addrFirstByte)
+        appendByteLsbFirst(pulses, addrSecondByte)
         appendByteLsbFirst(pulses, cmd)
         appendByteLsbFirst(pulses, cmdInv)
 
-        // Trailing stop burst
         pulses.add(560)
         return pulses.toIntArray()
     }
 
     private fun appendByteLsbFirst(pulses: MutableList<Int>, value: Int) {
         for (bit in 0 until 8) {
-            pulses.add(560) // mark
+            pulses.add(560)
             if (((value shr bit) and 1) == 1) {
-                pulses.add(1690) // logic '1' space
+                pulses.add(1690)
             } else {
-                pulses.add(560) // logic '0' space
+                pulses.add(560)
             }
         }
     }
 
     private fun commandCodeFor(key: RemoteKey, profile: TvProfile): Int {
         return when (profile) {
-            TvProfile.ONEPLUS_Y_U -> when (key) {
-                RemoteKey.POWER -> 0x08
-                RemoteKey.SLEEP -> 0x0E
-                RemoteKey.MUTE -> 0x09
-                RemoteKey.VOL_UP -> 0x02
-                RemoteKey.VOL_DOWN -> 0x03
-                RemoteKey.CH_UP -> 0x00
-                RemoteKey.CH_DOWN -> 0x01
-                RemoteKey.DPAD_UP -> 0x40
-                RemoteKey.DPAD_DOWN -> 0x41
-                RemoteKey.DPAD_LEFT -> 0x07
-                RemoteKey.DPAD_RIGHT -> 0x06
-                RemoteKey.DPAD_OK -> 0x44
-                RemoteKey.BACK -> 0x28
-                RemoteKey.HOME -> 0x7C
-                RemoteKey.MENU -> 0x43
-                RemoteKey.SOURCE -> 0x0B
-                RemoteKey.SETTINGS -> 0x45
-                RemoteKey.PLAY_PAUSE -> 0xB0
-                RemoteKey.REWIND -> 0x8F
-                RemoteKey.FAST_FORWARD -> 0x8E
-                RemoteKey.STOP -> 0xB1
-                RemoteKey.NUM_0 -> 0x10
-                RemoteKey.NUM_1 -> 0x11
-                RemoteKey.NUM_2 -> 0x12
-                RemoteKey.NUM_3 -> 0x13
-                RemoteKey.NUM_4 -> 0x14
-                RemoteKey.NUM_5 -> 0x15
-                RemoteKey.NUM_6 -> 0x16
-                RemoteKey.NUM_7 -> 0x17
-                RemoteKey.NUM_8 -> 0x18
-                RemoteKey.NUM_9 -> 0x19
-                RemoteKey.RED -> 0x72
-                RemoteKey.GREEN -> 0x71
-                RemoteKey.YELLOW -> 0x63
-                RemoteKey.BLUE -> 0x61
-                RemoteKey.KEYBOARD_ENTER -> 0x44
-                RemoteKey.KEYBOARD_BACKSPACE -> 0x28
-                RemoteKey.KEYBOARD_SPACE -> 0x20
-            }
-
-            TvProfile.ONEPLUS_Q_SKYWORTH -> when (key) {
-                RemoteKey.POWER -> 0x0C
-                RemoteKey.SLEEP -> 0x1F
-                RemoteKey.MUTE -> 0x0D
-                RemoteKey.VOL_UP -> 0x10
-                RemoteKey.VOL_DOWN -> 0x11
-                RemoteKey.CH_UP -> 0x20
-                RemoteKey.CH_DOWN -> 0x21
-                RemoteKey.DPAD_UP -> 0x42
-                RemoteKey.DPAD_DOWN -> 0x43
-                RemoteKey.DPAD_LEFT -> 0x44
-                RemoteKey.DPAD_RIGHT -> 0x45
-                RemoteKey.DPAD_OK -> 0x46
-                RemoteKey.BACK -> 0x48
-                RemoteKey.HOME -> 0x47
-                RemoteKey.MENU -> 0x49
-                RemoteKey.SOURCE -> 0x38
-                RemoteKey.SETTINGS -> 0x4A
-                RemoteKey.PLAY_PAUSE -> 0x50
-                RemoteKey.REWIND -> 0x51
-                RemoteKey.FAST_FORWARD -> 0x52
-                RemoteKey.STOP -> 0x53
-                RemoteKey.NUM_0 -> 0x00
-                RemoteKey.NUM_1 -> 0x01
-                RemoteKey.NUM_2 -> 0x02
-                RemoteKey.NUM_3 -> 0x03
-                RemoteKey.NUM_4 -> 0x04
-                RemoteKey.NUM_5 -> 0x05
-                RemoteKey.NUM_6 -> 0x06
-                RemoteKey.NUM_7 -> 0x07
-                RemoteKey.NUM_8 -> 0x08
-                RemoteKey.NUM_9 -> 0x09
-                RemoteKey.RED -> 0x60
-                RemoteKey.GREEN -> 0x61
-                RemoteKey.YELLOW -> 0x62
-                RemoteKey.BLUE -> 0x63
-                RemoteKey.KEYBOARD_ENTER -> 0x46
-                RemoteKey.KEYBOARD_BACKSPACE -> 0x48
-                RemoteKey.KEYBOARD_SPACE -> 0x29
-            }
-
-            TvProfile.ONEPLUS_Y1S_TCL -> when (key) {
+            TvProfile.ONEPLUS_Y1S -> when (key) {
                 RemoteKey.POWER -> 0x12
-                RemoteKey.SLEEP -> 0x1A
+                RemoteKey.SLEEP -> 0x1B
                 RemoteKey.MUTE -> 0x10
                 RemoteKey.VOL_UP -> 0x1A
                 RemoteKey.VOL_DOWN -> 0x1E
-                RemoteKey.CH_UP -> 0x1B
-                RemoteKey.CH_DOWN -> 0x1F
                 RemoteKey.DPAD_UP -> 0x19
                 RemoteKey.DPAD_DOWN -> 0x1D
                 RemoteKey.DPAD_LEFT -> 0x42
@@ -261,40 +144,53 @@ class IrController(private val context: Context) {
                 RemoteKey.DPAD_OK -> 0x21
                 RemoteKey.BACK -> 0x43
                 RemoteKey.HOME -> 0x41
-                RemoteKey.MENU -> 0x17
-                RemoteKey.SOURCE -> 0x14
-                RemoteKey.SETTINGS -> 0x44
-                RemoteKey.PLAY_PAUSE -> 0x48
-                RemoteKey.REWIND -> 0x49
-                RemoteKey.FAST_FORWARD -> 0x4A
-                RemoteKey.STOP -> 0x4B
-                RemoteKey.NUM_0 -> 0x00
-                RemoteKey.NUM_1 -> 0x01
-                RemoteKey.NUM_2 -> 0x02
-                RemoteKey.NUM_3 -> 0x03
-                RemoteKey.NUM_4 -> 0x04
-                RemoteKey.NUM_5 -> 0x05
-                RemoteKey.NUM_6 -> 0x06
-                RemoteKey.NUM_7 -> 0x07
-                RemoteKey.NUM_8 -> 0x08
-                RemoteKey.NUM_9 -> 0x09
-                RemoteKey.RED -> 0x50
-                RemoteKey.GREEN -> 0x51
-                RemoteKey.YELLOW -> 0x52
-                RemoteKey.BLUE -> 0x53
                 RemoteKey.KEYBOARD_ENTER -> 0x21
                 RemoteKey.KEYBOARD_BACKSPACE -> 0x43
                 RemoteKey.KEYBOARD_SPACE -> 0x29
             }
 
-            TvProfile.ANDROID_TV_ALT -> when (key) {
+            TvProfile.ONEPLUS_Y1S_SKYWORTH -> when (key) {
+                RemoteKey.POWER -> 0x0C
+                RemoteKey.SLEEP -> 0x1F
+                RemoteKey.MUTE -> 0x0D
+                RemoteKey.VOL_UP -> 0x10
+                RemoteKey.VOL_DOWN -> 0x11
+                RemoteKey.DPAD_UP -> 0x42
+                RemoteKey.DPAD_DOWN -> 0x43
+                RemoteKey.DPAD_LEFT -> 0x44
+                RemoteKey.DPAD_RIGHT -> 0x45
+                RemoteKey.DPAD_OK -> 0x46
+                RemoteKey.BACK -> 0x48
+                RemoteKey.HOME -> 0x47
+                RemoteKey.KEYBOARD_ENTER -> 0x46
+                RemoteKey.KEYBOARD_BACKSPACE -> 0x48
+                RemoteKey.KEYBOARD_SPACE -> 0x29
+            }
+
+            TvProfile.ONEPLUS_Y1_U1 -> when (key) {
+                RemoteKey.POWER -> 0x08
+                RemoteKey.SLEEP -> 0x0E
+                RemoteKey.MUTE -> 0x09
+                RemoteKey.VOL_UP -> 0x02
+                RemoteKey.VOL_DOWN -> 0x03
+                RemoteKey.DPAD_UP -> 0x40
+                RemoteKey.DPAD_DOWN -> 0x41
+                RemoteKey.DPAD_LEFT -> 0x07
+                RemoteKey.DPAD_RIGHT -> 0x06
+                RemoteKey.DPAD_OK -> 0x44
+                RemoteKey.BACK -> 0x28
+                RemoteKey.HOME -> 0x7C
+                RemoteKey.KEYBOARD_ENTER -> 0x44
+                RemoteKey.KEYBOARD_BACKSPACE -> 0x28
+                RemoteKey.KEYBOARD_SPACE -> 0x20
+            }
+
+            TvProfile.ONEPLUS_CHANGHONG -> when (key) {
                 RemoteKey.POWER -> 0x0A
                 RemoteKey.SLEEP -> 0x1C
                 RemoteKey.MUTE -> 0x0E
                 RemoteKey.VOL_UP -> 0x15
                 RemoteKey.VOL_DOWN -> 0x16
-                RemoteKey.CH_UP -> 0x17
-                RemoteKey.CH_DOWN -> 0x18
                 RemoteKey.DPAD_UP -> 0x01
                 RemoteKey.DPAD_DOWN -> 0x02
                 RemoteKey.DPAD_LEFT -> 0x03
@@ -302,29 +198,26 @@ class IrController(private val context: Context) {
                 RemoteKey.DPAD_OK -> 0x05
                 RemoteKey.BACK -> 0x06
                 RemoteKey.HOME -> 0x07
-                RemoteKey.MENU -> 0x08
-                RemoteKey.SOURCE -> 0x09
-                RemoteKey.SETTINGS -> 0x0B
-                RemoteKey.PLAY_PAUSE -> 0x20
-                RemoteKey.REWIND -> 0x21
-                RemoteKey.FAST_FORWARD -> 0x22
-                RemoteKey.STOP -> 0x23
-                RemoteKey.NUM_0 -> 0x30
-                RemoteKey.NUM_1 -> 0x31
-                RemoteKey.NUM_2 -> 0x32
-                RemoteKey.NUM_3 -> 0x33
-                RemoteKey.NUM_4 -> 0x34
-                RemoteKey.NUM_5 -> 0x35
-                RemoteKey.NUM_6 -> 0x36
-                RemoteKey.NUM_7 -> 0x37
-                RemoteKey.NUM_8 -> 0x38
-                RemoteKey.NUM_9 -> 0x39
-                RemoteKey.RED -> 0x40
-                RemoteKey.GREEN -> 0x41
-                RemoteKey.YELLOW -> 0x42
-                RemoteKey.BLUE -> 0x43
                 RemoteKey.KEYBOARD_ENTER -> 0x05
                 RemoteKey.KEYBOARD_BACKSPACE -> 0x06
+                RemoteKey.KEYBOARD_SPACE -> 0x29
+            }
+
+            TvProfile.ANDROID_TV_GENERIC -> when (key) {
+                RemoteKey.POWER -> 0x0D
+                RemoteKey.SLEEP -> 0x1F
+                RemoteKey.MUTE -> 0x0E
+                RemoteKey.VOL_UP -> 0x12
+                RemoteKey.VOL_DOWN -> 0x13
+                RemoteKey.DPAD_UP -> 0x14
+                RemoteKey.DPAD_DOWN -> 0x15
+                RemoteKey.DPAD_LEFT -> 0x16
+                RemoteKey.DPAD_RIGHT -> 0x17
+                RemoteKey.DPAD_OK -> 0x18
+                RemoteKey.BACK -> 0x19
+                RemoteKey.HOME -> 0x1A
+                RemoteKey.KEYBOARD_ENTER -> 0x18
+                RemoteKey.KEYBOARD_BACKSPACE -> 0x19
                 RemoteKey.KEYBOARD_SPACE -> 0x29
             }
         }
