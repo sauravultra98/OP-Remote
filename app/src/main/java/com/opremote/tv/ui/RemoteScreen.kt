@@ -471,7 +471,8 @@ fun RemoteScreen(
             onSearchSubmit = {
                 transmit(RemoteKey.KEYBOARD_ENTER, "Search")
                 showNativeKeyboard = false
-            }
+            },
+            onOpenTvSearch = { transmit(RemoteKey.SEARCH, "TV Search") }
         )
     }
 
@@ -498,7 +499,8 @@ private fun TvSearchControlSheet(
     onDismiss: () -> Unit,
     onCharTyped: (Char) -> Unit,
     onBackspace: () -> Unit,
-    onSearchSubmit: () -> Unit
+    onSearchSubmit: () -> Unit,
+    onOpenTvSearch: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusRequester = remember { FocusRequester() }
@@ -529,7 +531,7 @@ private fun TvSearchControlSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Search & Type",
                         fontSize = 17.sp,
@@ -541,6 +543,31 @@ private fun TvSearchControlSheet(
                         fontSize = 11.sp,
                         color = OpColors.MutedSlate
                     )
+                }
+                Surface(
+                    onClick = onOpenTvSearch,
+                    shape = RoundedCornerShape(14.dp),
+                    color = OpColors.InnerSurface,
+                    border = BorderStroke(1.dp, OpColors.VibrantPurple.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Open TV Search",
+                            tint = OpColors.VibrantPurple,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "TV Search",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OpColors.VibrantPurple
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(
