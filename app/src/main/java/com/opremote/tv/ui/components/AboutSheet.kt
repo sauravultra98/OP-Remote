@@ -1,5 +1,7 @@
 package com.opremote.tv.ui.components
 
+import android.app.DownloadManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +25,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +51,7 @@ import com.opremote.tv.BuildConfig
 import com.opremote.tv.ota.OtaUpdateInfo
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.theme.OpColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,16 +66,75 @@ fun AboutSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val prefs = remember {
+        context.getSharedPreferences(OtaUpdater.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     var isChecking by remember { mutableStateOf(false) }
+    var activeDownloadId by remember {
+        mutableLongStateOf(prefs.getLong(OtaUpdater.PREF_DOWNLOAD_ID, -1L))
+    }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var downloadedLabel by remember { mutableStateOf("") }
     var updateInfo by remember { mutableStateOf(initialUpdateInfo) }
     var statusMessage by remember {
         mutableStateOf(
             if (initialUpdateInfo != null) {
                 "New update available: ${initialUpdateInfo.versionTag}"
             } else {
-                "Tap Check for Updates to verify latest release"
+                "Tap Check Update to verify latest release"
             }
         )
+    }
+
+    // Poll DownloadManager for live download progress bar
+    LaunchedEffect(activeDownloadId) {
+        if (activeDownloadId <= 0L) return@LaunchedEffect
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        while (activeDownloadId > 0L) {
+            val cursor = manager.query(DownloadManager.Query().setFilterById(activeDownloadId))
+            var done = false
+            try {
+                if (cursor != null && cursor.moveToFirst()) {
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val downloaded = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                    )
+                    val total = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                    )
+
+                    if (total > 0L) {
+                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                        downloadProgress = pct
+                        val dlMb = String.format("%.1f", downloaded / (1024f * 1024f))
+                        val totalMb = String.format("%.1f", total / (1024f * 1024f))
+                        downloadedLabel = "$pct% ($dlMb / $totalMb MB)"
+                    }
+
+                    when (status) {
+                        DownloadManager.STATUS_SUCCESSFUL -> {
+                            downloadProgress = 100
+                            statusMessage = "Download complete — opening installer..."
+                            activeDownloadId = -1L
+                            done = true
+                        }
+                        DownloadManager.STATUS_FAILED -> {
+                            statusMessage = "Download failed. Please check connection and retry."
+                            activeDownloadId = -1L
+                            done = true
+                        }
+                    }
+                } else {
+                    activeDownloadId = -1L
+                    done = true
+                }
+            } finally {
+                cursor?.close()
+            }
+            if (done) break
+            delay(250)
+        }
     }
 
     ModalBottomSheet(
@@ -152,7 +218,7 @@ fun AboutSheet(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    InfoRow("Target TV", "OnePlus Y1S (0x40BF)")
+                    InfoRow("Target TV", "OnePlus Y1S (0x40BF + Wi-Fi)")
                     Spacer(modifier = Modifier.height(6.dp))
                     InfoRow("IR Protocol", "38 kHz NEC")
                     Spacer(modifier = Modifier.height(6.dp))
@@ -169,6 +235,8 @@ fun AboutSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    val isDownloading = activeDownloadId > 0L
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = if (updateInfo != null) Icons.Rounded.SystemUpdate else Icons.Rounded.CheckCircle,
@@ -178,10 +246,27 @@ fun AboutSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = statusMessage,
+                            text = if (isDownloading) {
+                                "Downloading update... ${downloadedLabel.ifBlank { "$downloadProgress%" }}"
+                            } else {
+                                statusMessage
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = OpColors.DeepInk
+                        )
+                    }
+
+                    if (isDownloading) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { (downloadProgress / 100f).coerceIn(0f, 1f) },
+                            color = OpColors.BrightGreen,
+                            trackColor = OpColors.InnerSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50))
                         )
                     }
 
@@ -193,7 +278,7 @@ fun AboutSheet(
                     ) {
                         Surface(
                             onClick = {
-                                if (!isChecking) {
+                                if (!isChecking && !isDownloading) {
                                     isChecking = true
                                     statusMessage = "Checking GitHub Releases..."
                                     scope.launch {
@@ -245,12 +330,17 @@ fun AboutSheet(
                         if (updateInfo != null) {
                             Surface(
                                 onClick = {
-                                    val selectedUpdate = updateInfo ?: return@Surface
-                                    val id = OtaUpdater.downloadUpdate(context, selectedUpdate)
-                                    statusMessage = if (id == -1L) {
-                                        "Allow 'Install unknown apps' for OP Remote, then tap Install Update again."
-                                    } else {
-                                        "Downloading ${selectedUpdate.versionTag} in OP Remote..."
+                                    if (!isDownloading) {
+                                        val selectedUpdate = updateInfo ?: return@Surface
+                                        val id = OtaUpdater.downloadUpdate(context, selectedUpdate)
+                                        if (id == -1L) {
+                                            statusMessage = "Allow 'Install unknown apps' for OP Remote, then tap Install Update again."
+                                        } else {
+                                            downloadProgress = 0
+                                            downloadedLabel = "0%"
+                                            activeDownloadId = id
+                                            statusMessage = "Downloading ${selectedUpdate.versionTag}..."
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(16.dp),
@@ -261,7 +351,7 @@ fun AboutSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = "Install Update",
+                                        text = if (isDownloading) "$downloadProgress%" else "Install Update",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White

@@ -254,6 +254,7 @@ fun RemoteScreen(
                 updateInfo = updateInfo,
                 onDownloadUpdate = { info ->
                     OtaUpdater.downloadUpdate(context, info)
+                    showAboutSheet = true
                 },
                 onOpenWifiPair = { showWifiPairSheet = true },
                 onOpenAbout = { showAboutSheet = true }
