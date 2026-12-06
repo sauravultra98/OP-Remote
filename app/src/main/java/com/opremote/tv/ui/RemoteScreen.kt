@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -84,6 +85,7 @@ import com.opremote.tv.ir.IrController
 import com.opremote.tv.ir.RemoteKey
 import com.opremote.tv.ota.OtaUpdateInfo
 import com.opremote.tv.ota.OtaUpdater
+import com.opremote.tv.ui.components.AboutSheet
 import com.opremote.tv.ui.components.VolumeRingCard
 import com.opremote.tv.ui.theme.OpColors
 import kotlinx.coroutines.delay
@@ -99,6 +101,7 @@ fun RemoteScreen(irController: IrController) {
     var lastActionLabel by remember { mutableStateOf("Ready") }
     var irPulseActive by remember { mutableStateOf(false) }
     var showNativeKeyboard by remember { mutableStateOf(false) }
+    var showAboutSheet by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<OtaUpdateInfo?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -170,7 +173,8 @@ fun RemoteScreen(irController: IrController) {
                 onDownloadUpdate = { info ->
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
                     context.startActivity(intent)
-                }
+                },
+                onOpenAbout = { showAboutSheet = true }
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -229,15 +233,27 @@ fun RemoteScreen(irController: IrController) {
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Row 1: Full-width Mute / Unmute Pill
-                    MutePillButton(
-                        isMuted = isMuted,
+                    // Row 1: Mute / Unmute + Dedicated Power Off
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        onToggle = {
-                            isMuted = !isMuted
-                            transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
-                        }
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MutePillButton(
+                            isMuted = isMuted,
+                            modifier = Modifier.weight(1f),
+                            onToggle = {
+                                isMuted = !isMuted
+                                transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
+                            }
+                        )
+                        PowerOffPillButton(
+                            modifier = Modifier.weight(1f),
+                            onPowerOff = {
+                                isTvOn = false
+                                transmit(RemoteKey.POWER, "Power Off")
+                            }
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -300,6 +316,15 @@ fun RemoteScreen(irController: IrController) {
                 transmit(RemoteKey.KEYBOARD_ENTER, "Search")
                 showNativeKeyboard = false
             }
+        )
+    }
+
+    if (showAboutSheet) {
+        AboutSheet(
+            hasIrBlaster = irController.hasIrBlaster,
+            initialUpdateInfo = updateInfo,
+            onUpdateFound = { found -> updateInfo = found },
+            onDismiss = { showAboutSheet = false }
         )
     }
 }
@@ -420,7 +445,8 @@ private fun TopHeader(
     hasIr: Boolean,
     irPulseActive: Boolean,
     updateInfo: OtaUpdateInfo?,
-    onDownloadUpdate: (OtaUpdateInfo) -> Unit
+    onDownloadUpdate: (OtaUpdateInfo) -> Unit,
+    onOpenAbout: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -481,29 +507,51 @@ private fun TopHeader(
             }
         }
 
-        if (updateInfo != null) {
-            Surface(
-                onClick = { onDownloadUpdate(updateInfo) },
-                shape = RoundedCornerShape(16.dp),
-                color = OpColors.BrightGreen,
-                shadowElevation = 4.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (updateInfo != null) {
+                Surface(
+                    onClick = { onDownloadUpdate(updateInfo) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = OpColors.BrightGreen,
+                    shadowElevation = 4.dp
                 ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Update Available",
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = updateInfo.versionTag,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onOpenAbout,
+                shape = CircleShape,
+                color = OpColors.CardWhite,
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = "Update Available",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = updateInfo.versionTag,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "About & Updates",
+                        tint = OpColors.DeepInk,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -650,6 +698,51 @@ private fun MutePillButton(
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun PowerOffPillButton(
+    modifier: Modifier = Modifier,
+    onPowerOff: () -> Unit
+) {
+    Surface(
+        onClick = onPowerOff,
+        shape = RoundedCornerShape(20.dp),
+        color = OpColors.CardWhite,
+        border = BorderStroke(1.dp, OpColors.CoralRed.copy(alpha = 0.35f)),
+        shadowElevation = 3.dp,
+        modifier = modifier.height(54.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(OpColors.CoralRed.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PowerSettingsNew,
+                    contentDescription = "Power Off TV",
+                    tint = OpColors.CoralRed,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Power Off",
+                color = OpColors.DeepInk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
             )
         }
     }
