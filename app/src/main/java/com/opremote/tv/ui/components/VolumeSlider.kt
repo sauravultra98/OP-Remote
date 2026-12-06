@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opremote.tv.ui.theme.OpColors
+import kotlin.math.roundToInt
 
 @Composable
 fun VolumeSliderCard(
@@ -65,10 +66,10 @@ fun VolumeSliderCard(
 
             Slider(
                 value = volumePercent.coerceIn(1, 100).toFloat(),
-                onValueChange = { onVolumeChange(it.toInt().coerceIn(1, 100)) },
+                onValueChange = { onVolumeChange(it.roundToInt().coerceIn(1, 100)) },
                 onValueChangeFinished = onVolumeChangeFinished,
                 valueRange = 1f..100f,
-                steps = 98,
+                steps = 0,
                 modifier = Modifier.fillMaxWidth()
             )
 
