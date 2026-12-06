@@ -137,10 +137,14 @@ fun RemoteScreen(
             if (!granted) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                updateInfo = OtaUpdater.checkForUpdate(context)
+                val found = OtaUpdater.checkForUpdate(context)
+                updateInfo = found
+                if (found != null) showAboutSheet = true
             }
         } else {
-            updateInfo = OtaUpdater.checkForUpdate(context)
+            val found = OtaUpdater.checkForUpdate(context)
+            updateInfo = found
+            if (found != null) showAboutSheet = true
         }
     }
 
@@ -252,8 +256,7 @@ fun RemoteScreen(
                 wifiConnected = wifiState == WifiConnectionState.CONNECTED,
                 irPulseActive = irPulseActive,
                 updateInfo = updateInfo,
-                onDownloadUpdate = { info ->
-                    OtaUpdater.downloadUpdate(context, info)
+                onDownloadUpdate = { _ ->
                     showAboutSheet = true
                 },
                 onOpenWifiPair = { showWifiPairSheet = true },

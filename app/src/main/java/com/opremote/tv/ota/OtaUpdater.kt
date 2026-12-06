@@ -6,18 +6,20 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.app.DownloadManager
-import android.os.Environment
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.opremote.tv.BuildConfig
 import com.opremote.tv.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -30,8 +32,6 @@ data class OtaUpdateInfo(
 object OtaUpdater {
     private const val CHANNEL_ID = "op_remote_ota"
     private const val NOTIFICATION_ID = 1001
-    const val PREFS_NAME = "op_remote_ota"
-    const val PREF_DOWNLOAD_ID = "pending_download_id"
     private const val RELEASES_API =
         "https://api.github.com/repos/sauravultra98/OP-Remote/releases/latest"
 
@@ -56,8 +56,6 @@ object OtaUpdater {
             }
 
             val assets = json.optJSONArray("assets")
-            // Never fall back to the GitHub release webpage: it is HTML, not an APK.
-            // DownloadManager would otherwise send that page to a browser instead of the installer.
             var apkUrl = ""
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -76,7 +74,6 @@ object OtaUpdater {
                 }
             }
 
-            // A release without an APK is not an installable update.
             if (apkUrl.isBlank()) return@withContext null
 
             val info = OtaUpdateInfo(
@@ -91,38 +88,109 @@ object OtaUpdater {
         }
     }
 
-    fun downloadUpdate(context: Context, info: OtaUpdateInfo): Long {
+    suspend fun downloadAndInstallUpdate(
+        context: Context,
+        info: OtaUpdateInfo,
+        onProgress: (percent: Int, label: String) -> Unit,
+        onError: (String) -> Unit
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
             val settingsIntent = Intent(
-                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(settingsIntent)
-            return -1L
+            onError("Allow 'Install unknown apps' for OP Remote, then tap Install Update again.")
+            return
         }
 
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val fileName = "OP-Remote-${info.versionTag}.apk"
-        val request = DownloadManager.Request(Uri.parse(info.downloadUrl))
-            .setTitle("OP Remote ${info.versionTag}")
-            .setDescription("Downloading update inside OP Remote")
-            .setMimeType("application/vnd.android.package-archive")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(false)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
-        val id = manager.enqueue(request)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong(PREF_DOWNLOAD_ID, id).apply()
-        return id
+        val apkFile = File(context.cacheDir, "op_remote_update.apk")
+
+        val success = withContext(Dispatchers.IO) {
+            try {
+                if (apkFile.exists()) apkFile.delete()
+
+                var currentUrl = info.downloadUrl
+                var conn: HttpURLConnection
+                var redirects = 0
+                while (true) {
+                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399 && redirects < 6) {
+                        val location = conn.getHeaderField("Location") ?: break
+                        conn.disconnect()
+                        currentUrl = location
+                        redirects++
+                    } else {
+                        break
+                    }
+                }
+
+                if (conn.responseCode != 200) {
+                    return@withContext false
+                }
+
+                val totalBytes = conn.contentLength.toLong()
+                var downloaded = 0L
+                var lastPct = -1
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(16384)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0L) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    val dlMb = String.format("%.1f", downloaded / (1024f * 1024f))
+                                    val totalMb = String.format("%.1f", totalBytes / (1024f * 1024f))
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(pct, "$pct% ($dlMb / $totalMb MB)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        if (!success || !apkFile.exists() || apkFile.length() == 0L) {
+            onError("Download failed. Please check your connection and retry.")
+            return
+        }
+
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+        } catch (e: Exception) {
+            onError("Could not open installer: ${e.message ?: "unknown error"}")
+        }
     }
 
     private fun parseBuildNumber(tag: String): Int {
-        // Supports "v1.0.5" or "v1.0.0-5"
         val lastPart = tag.substringAfterLast('.').substringAfterLast('-')
         return lastPart.toIntOrNull() ?: 0
     }
@@ -163,7 +231,7 @@ object OtaUpdater {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("OP Remote Update Available (${info.versionTag})")
-            .setContentText("Open OP Remote to download and install the update")
+            .setContentText("Tap to open OP Remote and install the update")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
