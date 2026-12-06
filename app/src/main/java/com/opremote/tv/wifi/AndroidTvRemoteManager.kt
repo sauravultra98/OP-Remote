@@ -86,6 +86,15 @@ class AndroidTvRemoteManager(private val context: Context) {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _tvVolumeLevel = MutableStateFlow<Int?>(null)
+    val tvVolumeLevel: StateFlow<Int?> = _tvVolumeLevel.asStateFlow()
+
+    private val _tvVolumeMax = MutableStateFlow(100)
+    val tvVolumeMax: StateFlow<Int> = _tvVolumeMax.asStateFlow()
+
+    private val _tvMuted = MutableStateFlow<Boolean?>(null)
+    val tvMuted: StateFlow<Boolean?> = _tvMuted.asStateFlow()
+
     private var remoteSocket: SSLSocket? = null
     private var remoteOut: OutputStream? = null
     private var readerJob: Job? = null
@@ -338,6 +347,8 @@ class AndroidTvRemoteManager(private val context: Context) {
         try {
             val sslCtx = createSslContext()
             val plain = Socket().apply {
+                keepAlive = true
+                tcpNoDelay = true
                 connect(InetSocketAddress(ip, REMOTE_PORT), 3500)
             }
             val socket = sslCtx.socketFactory.createSocket(plain, ip, REMOTE_PORT, true) as SSLSocket
@@ -439,10 +450,28 @@ class AndroidTvRemoteManager(private val context: Context) {
                                 AppLogger.log("WIFI", "TV IME f22 (ime=$imeCounter field=$fieldCounter)")
                             }
                         }
+                        // Parse RemoteSetVolumeLevel (field 50)
+                        val volBytes = fields[50]?.firstOrNull() as? ByteArray
+                        if (volBytes != null) {
+                            val vf = ProtoWire.parseFields(volBytes)
+                            val maxVol = (vf[6]?.firstOrNull() as? Long)?.toInt()?.takeIf { it > 0 }
+                            val level = (vf[7]?.firstOrNull() as? Long)?.toInt()
+                            val muted = (vf[8]?.firstOrNull() as? Long)?.let { it != 0L }
+                            if (maxVol != null) _tvVolumeMax.value = maxVol
+                            if (level != null) _tvVolumeLevel.value = level
+                            if (muted != null) _tvMuted.value = muted
+                            AppLogger.log("WIFI", "TV volume=${level ?: "?"}/${maxVol ?: _tvVolumeMax.value} muted=${muted ?: "?"}")
+                        }
                     }
                 } catch (e: Exception) {
                     AppLogger.log("WIFI", "Reader disconnected: ${e.message}")
                     _connectionState.value = WifiConnectionState.DISCONNECTED
+                    if (prefs.getString(PREF_TV_IP, null) != null) {
+                        scope.launch {
+                            delay(1500)
+                            autoConnectIfPaired()
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -558,8 +587,8 @@ class AndroidTvRemoteManager(private val context: Context) {
                             ProtoWire.fieldBytes(this, 3, ProtoWire.buildMessage {
                                 ProtoWire.fieldVarint(this, 1, 1) // insert
                                 ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
-                                    ProtoWire.fieldVarint(this, 1, 0)
-                                    ProtoWire.fieldVarint(this, 2, 0)
+                                    ProtoWire.fieldVarint(this, 1, text.length.toLong())
+                                    ProtoWire.fieldVarint(this, 2, text.length.toLong())
                                     ProtoWire.fieldString(this, 3, text)
                                 })
                             })

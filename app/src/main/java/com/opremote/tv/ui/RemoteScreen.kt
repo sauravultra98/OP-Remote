@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,6 +82,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +117,10 @@ fun RemoteScreen(
     val scope = rememberCoroutineScope()
 
     val wifiState by wifiManager.connectionState.collectAsState()
+    val tvVolumeLevel by wifiManager.tvVolumeLevel.collectAsState()
+    val tvVolumeMax by wifiManager.tvVolumeMax.collectAsState()
+    val tvMuted by wifiManager.tvMuted.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
@@ -126,6 +134,30 @@ fun RemoteScreen(
     var showAboutSheet by remember { mutableStateOf(false) }
     var showWifiPairSheet by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<OtaUpdateInfo?>(null) }
+
+    LaunchedEffect(tvVolumeLevel, tvVolumeMax, tvMuted) {
+        val level = tvVolumeLevel
+        if (level != null && tvVolumeMax > 0) {
+            val pct = (level * 100f / tvVolumeMax).coerceIn(0f, 100f)
+            volumePercent = pct
+            lastSentVolumePercent = kotlin.math.round(pct).toInt()
+        }
+        if (tvMuted != null) {
+            isMuted = tvMuted!!
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                wifiManager.autoConnectIfPaired()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -221,15 +253,17 @@ fun RemoteScreen(
 
     fun commitSliderVolume() {
         val target = volumePercent.coerceIn(0f, 100f)
-        val steps = kotlin.math.round(target - lastSentVolumePercent).toInt()
+        val maxSteps = if (wifiState == WifiConnectionState.CONNECTED && tvVolumeMax > 0) tvVolumeMax else 100
+        val targetStep = kotlin.math.round(target * maxSteps / 100f).toInt()
+        val currentStep = kotlin.math.round(lastSentVolumePercent * maxSteps / 100f).toInt()
+        val steps = targetStep - currentStep
         if (steps == 0) return
 
         volumeSendJob?.cancel()
         if (isMuted) isMuted = false
         val key = if (steps > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
         val wifiCode = wifiKeyCodeFor(key)
-        val direction = if (steps > 0) 1 else -1
-        val count = kotlin.math.abs(steps).coerceAtMost(100)
+        val count = kotlin.math.abs(steps).coerceAtMost(maxSteps)
 
         volumeSendJob = scope.launch {
             repeat(count) {
@@ -243,10 +277,10 @@ fun RemoteScreen(
                     lastActionLabel = "IR unavailable"
                     return@launch
                 }
-                lastSentVolumePercent = (lastSentVolumePercent + direction).coerceIn(0, 100)
                 irPulseActive = true
                 delay(if (useWifi) 12 else 55)
             }
+            lastSentVolumePercent = kotlin.math.round(target).toInt().coerceIn(0, 100)
             irController.triggerStepHaptic()
             lastActionLabel = "Volume ${target.toInt()}%"
         }
@@ -413,9 +447,6 @@ fun RemoteScreen(
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
             onKeyboardClick = {
-                if (wifiState == WifiConnectionState.CONNECTED) {
-                    wifiManager.sendKeyCode(AndroidTvRemoteManager.KeyCodes.SLASH)
-                }
                 lastActionLabel = "App Search"
                 showNativeKeyboard = true
             },
