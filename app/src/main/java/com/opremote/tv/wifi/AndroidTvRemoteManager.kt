@@ -97,7 +97,7 @@ class AndroidTvRemoteManager(private val context: Context) {
     private var pairingTargetIp: String? = null
     private var pairingTargetName: String? = null
 
-    private var imeCounter = 1
+    private var imeCounter = 0
     private var fieldCounter = 0
     private var imeSessionActive = false
 
@@ -131,11 +131,13 @@ class AndroidTvRemoteManager(private val context: Context) {
     val savedTvIp: String?
         get() = prefs.getString(PREF_TV_IP, null)
 
+    @Synchronized
     fun autoConnectIfPaired() {
         val ip = savedTvIp ?: return
         if (_connectionState.value == WifiConnectionState.CONNECTED ||
             _connectionState.value == WifiConnectionState.CONNECTING
         ) return
+        _connectionState.value = WifiConnectionState.CONNECTING
         scope.launch {
             connectRemote(ip)
         }
@@ -395,7 +397,11 @@ class AndroidTvRemoteManager(private val context: Context) {
                                 ProtoWire.writeLengthDelimitedFrame(out, pong)
                             }
                         }
-                        // Track IME counter from RemoteImeKeyInject (field 20) or RemoteImeShowRequest (field 22)
+                        val nonPingKeys = fields.keys.filter { it != 8 && it != 9 }
+                        if (nonPingKeys.isNotEmpty()) {
+                            AppLogger.log("WIFI", "TV msg fields=$nonPingKeys")
+                        }
+                        // Track IME counter from RemoteImeKeyInject (field 20)
                         val imeKeyBytes = fields[20]?.firstOrNull() as? ByteArray
                         if (imeKeyBytes != null) {
                             val f20 = ProtoWire.parseFields(imeKeyBytes)
@@ -404,19 +410,28 @@ class AndroidTvRemoteManager(private val context: Context) {
                                 val sf = ProtoWire.parseFields(statusBytes)
                                 (sf[1]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
                                 imeSessionActive = true
-                                AppLogger.log("WIFI", "TV IME field20 active (field=$fieldCounter)")
+                                AppLogger.log("WIFI", "TV IME f20 (ime=$imeCounter field=$fieldCounter)")
                             }
                         }
+                        // Track IME counter from RemoteImeBatchEdit (field 21)
+                        val imeBatchBytes = fields[21]?.firstOrNull() as? ByteArray
+                        if (imeBatchBytes != null) {
+                            val bf = ProtoWire.parseFields(imeBatchBytes)
+                            (bf[1]?.firstOrNull() as? Long)?.let { imeCounter = it.toInt() }
+                            (bf[2]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
+                            imeSessionActive = true
+                            AppLogger.log("WIFI", "TV IME f21 (ime=$imeCounter field=$fieldCounter)")
+                        }
+                        // Track IME counter from RemoteImeShowRequest (field 22)
                         val imeShowBytes = fields[22]?.firstOrNull() as? ByteArray
                         if (imeShowBytes != null) {
                             val imeFields = ProtoWire.parseFields(imeShowBytes)
-                            val batchBytes = imeFields[1]?.firstOrNull() as? ByteArray
-                            if (batchBytes != null) {
-                                val batchFields = ProtoWire.parseFields(batchBytes)
-                                (batchFields[1]?.firstOrNull() as? Long)?.let { imeCounter = it.toInt() }
-                                (batchFields[2]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
+                            val statusBytes = imeFields[1]?.firstOrNull() as? ByteArray
+                            if (statusBytes != null) {
+                                val sf = ProtoWire.parseFields(statusBytes)
+                                (sf[1]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
                                 imeSessionActive = true
-                                AppLogger.log("WIFI", "TV IME field22 active (ime=$imeCounter field=$fieldCounter)")
+                                AppLogger.log("WIFI", "TV IME f22 (ime=$imeCounter field=$fieldCounter)")
                             }
                         }
                     }
