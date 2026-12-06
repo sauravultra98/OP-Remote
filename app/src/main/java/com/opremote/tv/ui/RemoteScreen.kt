@@ -36,11 +36,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ControlCamera
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -111,7 +113,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun RemoteScreen(
     irController: IrController,
-    wifiManager: AndroidTvRemoteManager
+    wifiManager: AndroidTvRemoteManager,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -291,7 +295,7 @@ fun RemoteScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(OpColors.SkyTop, OpColors.SkyMid, Color.White)
+                    colors = listOf(OpColors.SkyTop, OpColors.SkyMid, OpColors.ScreenBottom)
                 )
             )
             .statusBarsPadding()
@@ -305,7 +309,9 @@ fun RemoteScreen(
                 hasIr = irController.hasIrBlaster,
                 wifiConnected = wifiState == WifiConnectionState.CONNECTED,
                 irPulseActive = irPulseActive,
+                isDarkTheme = isDarkTheme,
                 updateInfo = updateInfo,
+                onToggleTheme = onToggleTheme,
                 onDownloadUpdate = { _ ->
                     showAboutSheet = true
                 },
@@ -634,7 +640,9 @@ private fun TopHeader(
     hasIr: Boolean,
     wifiConnected: Boolean,
     irPulseActive: Boolean,
+    isDarkTheme: Boolean,
     updateInfo: OtaUpdateInfo?,
+    onToggleTheme: () -> Unit,
     onDownloadUpdate: (OtaUpdateInfo) -> Unit,
     onOpenWifiPair: () -> Unit,
     onOpenAbout: () -> Unit
@@ -763,18 +771,35 @@ private fun TopHeader(
             }
 
             Surface(
+                onClick = onToggleTheme,
+                shape = CircleShape,
+                color = OpColors.CardWhite,
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = if (isDarkTheme) "Light Theme" else "Dark Theme",
+                        tint = if (isDarkTheme) OpColors.WarmAmber else OpColors.DeepInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Surface(
                 onClick = onOpenAbout,
                 shape = CircleShape,
                 color = OpColors.CardWhite,
                 shadowElevation = 4.dp,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Info,
                         contentDescription = "About & Updates",
                         tint = OpColors.DeepInk,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -794,22 +819,25 @@ private fun HeroStatusCard(
             .padding(horizontal = 20.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(18.dp),
             color = OpColors.CardWhite,
-            shadowElevation = 5.dp,
+            shadowElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
@@ -826,45 +854,37 @@ private fun HeroStatusCard(
                             imageVector = Icons.Rounded.Tv,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = if (isTvOn) "Active" else "Standby",
-                            fontSize = 20.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = OpColors.DeepInk
                         )
                         Text(
                             text = "Last: $lastAction",
-                            fontSize = 11.sp,
-                            color = OpColors.MutedSlate
+                            fontSize = 10.sp,
+                            color = OpColors.MutedSlate,
+                            maxLines = 1
                         )
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = OpColors.InnerSurface
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        Text(
-                            text = "0x40BF",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = OpColors.DeepInk
-                        )
-                        Text(
-                            text = "v$versionName",
-                            fontSize = 10.sp,
-                            color = OpColors.MutedSlate
-                        )
-                    }
+                    Text(
+                        text = "0x40BF • v$versionName",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OpColors.MutedSlate,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
             }
         }
@@ -1137,21 +1157,21 @@ private fun TrackpadNavigationCluster(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             onClick = onBack,
             shape = CircleShape,
             color = OpColors.InnerSurface,
-            modifier = Modifier.size(46.dp)
+            modifier = Modifier.size(42.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
                     tint = OpColors.DeepInk,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -1162,7 +1182,9 @@ private fun TrackpadNavigationCluster(
             border = BorderStroke(1.dp, OpColors.SoftBorder),
             shadowElevation = 4.dp,
             modifier = Modifier
-                .size(width = 166.dp, height = 144.dp)
+                .weight(1f)
+                .height(172.dp)
+                .padding(horizontal = 10.dp)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { onOk() })
                 }

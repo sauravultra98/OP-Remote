@@ -1,5 +1,6 @@
 package com.opremote.tv
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
@@ -8,6 +9,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.opremote.tv.ir.IrController
 import com.opremote.tv.ota.OtaUpdater
@@ -23,11 +28,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val irController = IrController(applicationContext)
         val wifiManager = AndroidTvRemoteManager(applicationContext)
+        val themePrefs = getSharedPreferences("op_remote_theme", Context.MODE_PRIVATE)
         setContent {
-            OPRemoteTheme {
+            var isDarkTheme by remember {
+                mutableStateOf(themePrefs.getBoolean("dark_theme", false))
+            }
+            OPRemoteTheme(darkTheme = isDarkTheme) {
                 RemoteScreen(
                     irController = irController,
-                    wifiManager = wifiManager
+                    wifiManager = wifiManager,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = {
+                        isDarkTheme = !isDarkTheme
+                        themePrefs.edit().putBoolean("dark_theme", isDarkTheme).apply()
+                    }
                 )
             }
         }
