@@ -330,6 +330,25 @@ class IrController(private val context: Context) {
         }
     }
 
+    fun triggerStepHaptic() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator?.vibrate(
+                    VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(
+                    VibrationEffect.createOneShot(14, 150)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(14)
+            }
+        } catch (_: Exception) {
+            // Ignore if vibration is unavailable
+        }
+    }
+
     private fun triggerHaptic() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +67,7 @@ import com.opremote.tv.ir.TvProfile
 import com.opremote.tv.ui.components.AllControlsSheet
 import com.opremote.tv.ui.components.FullKeyboardSheet
 import com.opremote.tv.ui.components.ProfileSettingsSheet
+import com.opremote.tv.ui.components.VolumeRingCard
 import com.opremote.tv.ui.theme.OpColors
 import kotlinx.coroutines.delay
 
@@ -74,6 +76,7 @@ fun RemoteScreen(irController: IrController) {
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
     var isSleeping by remember { mutableStateOf(false) }
+    var volumePercent by remember { mutableIntStateOf(44) }
     var activeProfile by remember { mutableStateOf(irController.activeProfile) }
     var lastActionLabel by remember { mutableStateOf("Ready") }
     var irPulseActive by remember { mutableStateOf(false) }
@@ -92,6 +95,20 @@ fun RemoteScreen(irController: IrController) {
     fun transmit(key: RemoteKey, label: String) {
         irController.sendKey(key)
         lastActionLabel = label
+        irPulseActive = true
+    }
+
+    fun handleVolumeStep(delta: Int) {
+        if (delta == 0) return
+        if (isMuted) isMuted = false
+        val steps = kotlin.math.abs(delta).coerceAtMost(3)
+        val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
+        repeat(steps) {
+            irController.sendKey(key)
+            irController.triggerStepHaptic()
+        }
+        volumePercent = (volumePercent + delta * 4).coerceIn(0, 100)
+        lastActionLabel = "Volume $volumePercent%"
         irPulseActive = true
     }
 
@@ -116,9 +133,9 @@ fun RemoteScreen(irController: IrController) {
                 onOpenProfile = { showProfileSheet = true }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 2. Hero Status Card (Inspired by Weather Card)
+            // 2. Hero Status Card (TV Power & IR State — no weather)
             HeroStatusCard(
                 isTvOn = isTvOn,
                 isSleeping = isSleeping,
@@ -127,7 +144,7 @@ fun RemoteScreen(irController: IrController) {
                 onProfileClick = { showProfileSheet = true }
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // 3. Main "My Remote" White Sheet
             Surface(
@@ -141,7 +158,7 @@ fun RemoteScreen(irController: IrController) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Section Header: "My Remote" + •••
@@ -173,33 +190,22 @@ fun RemoteScreen(irController: IrController) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    // Bright Green Pill Bar: Mute/Unmute + Volume - / +
-                    MuteAndVolumeBar(
-                        isMuted = isMuted,
-                        onToggleMute = {
-                            isMuted = !isMuted
-                            transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
-                        },
-                        onVolDown = {
-                            if (isMuted) isMuted = false
-                            transmit(RemoteKey.VOL_DOWN, "Volume -")
-                        },
-                        onVolUp = {
-                            if (isMuted) isMuted = false
-                            transmit(RemoteKey.VOL_UP, "Volume +")
-                        }
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // 2-Column Feature Cards: Sleep (White) & Channel (Vibrant Purple)
+                    // Row 1: Bright Green Mute Pill + Sleep Toggle Pill
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SleepToggleCard(
+                        MutePillButton(
+                            isMuted = isMuted,
+                            modifier = Modifier.weight(1f),
+                            onToggle = {
+                                isMuted = !isMuted
+                                transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
+                            }
+                        )
+                        SleepPillButton(
                             isSleeping = isSleeping,
                             modifier = Modifier.weight(1f),
                             onToggle = {
@@ -207,8 +213,29 @@ fun RemoteScreen(irController: IrController) {
                                 transmit(RemoteKey.SLEEP, if (isSleeping) "Sleep On" else "Wake Up")
                             }
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Row 2: Rotary Volume Ring (with Haptics) & Channel (Vibrant Purple)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(148.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        VolumeRingCard(
+                            volumePercent = volumePercent,
+                            isMuted = isMuted,
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(148.dp),
+                            onVolumeStep = { delta -> handleVolumeStep(delta) }
+                        )
                         ChannelControlCard(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .height(148.dp),
                             onChannelUp = { transmit(RemoteKey.CH_UP, "Channel +") },
                             onChannelDown = { transmit(RemoteKey.CH_DOWN, "Channel -") }
                         )
@@ -513,11 +540,10 @@ private fun MiniStat(value: String, label: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun MuteAndVolumeBar(
+private fun MutePillButton(
     isMuted: Boolean,
-    onToggleMute: () -> Unit,
-    onVolDown: () -> Unit,
-    onVolUp: () -> Unit
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit
 ) {
     val pillColor by animateColorAsState(
         targetValue = if (isMuted) OpColors.CoralRed else OpColors.BrightGreen,
@@ -526,162 +552,80 @@ private fun MuteAndVolumeBar(
     )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = OpColors.InnerSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
+        onClick = onToggle,
+        shape = RoundedCornerShape(20.dp),
+        color = pillColor,
+        shadowElevation = 3.dp,
+        modifier = modifier.height(58.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(6.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.Start
         ) {
-            // Left Bright Green (or Coral when muted) Mute/Unmute Pill
-            Surface(
-                onClick = onToggleMute,
-                shape = RoundedCornerShape(18.dp),
-                color = pillColor,
-                modifier = Modifier.height(48.dp)
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.25f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) {
-                                Icons.AutoMirrored.Rounded.VolumeOff
-                            } else {
-                                Icons.AutoMirrored.Rounded.VolumeUp
-                            },
-                            contentDescription = if (isMuted) "Unmute" else "Mute",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isMuted) "Muted" else "Mute",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-
-            // Right Volume - / + Stepper
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(end = 6.dp)
-            ) {
-                Surface(
-                    onClick = onVolDown,
-                    shape = CircleShape,
-                    color = OpColors.CardWhite,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Volume Down",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = "VOL",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = OpColors.MutedSlate,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                Icon(
+                    imageVector = if (isMuted) {
+                        Icons.AutoMirrored.Rounded.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
                 )
-                Surface(
-                    onClick = onVolUp,
-                    shape = CircleShape,
-                    color = OpColors.CardWhite,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Volume Up",
-                            tint = OpColors.DeepInk,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = if (isMuted) "Unmute" else "Mute",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = if (isMuted) "Audio Off" else "Audio On",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 10.sp
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SleepToggleCard(
+private fun SleepPillButton(
     isSleeping: Boolean,
     modifier: Modifier = Modifier,
     onToggle: () -> Unit
 ) {
     Surface(
         onClick = onToggle,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = OpColors.CardWhite,
         border = BorderStroke(1.dp, OpColors.SoftBorder),
         shadowElevation = 3.dp,
-        modifier = modifier.height(118.dp)
+        modifier = modifier.height(58.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isSleeping) "ON" else "OFF",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isSleeping) OpColors.WarmAmber else OpColors.MutedSlate
-                )
-                // Mini pill toggle switch
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (isSleeping) OpColors.WarmAmber else Color(0xFFD9E1EE))
-                        .padding(3.dp),
-                    contentAlignment = if (isSleeping) Alignment.CenterEnd else Alignment.CenterStart
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                    )
-                }
-            }
-
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(OpColors.WarmAmber.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
@@ -690,23 +634,41 @@ private fun SleepToggleCard(
                         imageVector = Icons.Rounded.Bedtime,
                         contentDescription = "Sleep",
                         tint = OpColors.WarmAmber,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
                         text = "Sleep",
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = OpColors.DeepInk
                     )
                     Text(
-                        text = "Standby",
-                        fontSize = 11.sp,
+                        text = if (isSleeping) "Active" else "Standby",
+                        fontSize = 10.sp,
                         color = OpColors.MutedSlate
                     )
                 }
+            }
+
+            // Mini toggle switch
+            Box(
+                modifier = Modifier
+                    .width(34.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSleeping) OpColors.WarmAmber else Color(0xFFD9E1EE))
+                    .padding(2.dp),
+                contentAlignment = if (isSleeping) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
             }
         }
     }
