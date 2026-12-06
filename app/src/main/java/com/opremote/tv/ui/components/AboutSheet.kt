@@ -246,8 +246,12 @@ fun AboutSheet(
                             Surface(
                                 onClick = {
                                     val selectedUpdate = updateInfo ?: return@Surface
-                                    OtaUpdater.downloadUpdate(context, selectedUpdate)
-                                    statusMessage = "Downloading ${selectedUpdate.versionTag} in OP Remote..."
+                                    val id = OtaUpdater.downloadUpdate(context, selectedUpdate)
+                                    statusMessage = if (id == -1L) {
+                                        "Allow 'Install unknown apps' for OP Remote, then tap Install Update again."
+                                    } else {
+                                        "Downloading ${selectedUpdate.versionTag} in OP Remote..."
+                                    }
                                 },
                                 shape = RoundedCornerShape(16.dp),
                                 color = OpColors.BrightGreen,

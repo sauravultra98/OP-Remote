@@ -92,6 +92,19 @@ object OtaUpdater {
     }
 
     fun downloadUpdate(context: Context, info: OtaUpdateInfo): Long {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val settingsIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(settingsIntent)
+            return -1L
+        }
+
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val fileName = "OP-Remote-${info.versionTag}.apk"
         val request = DownloadManager.Request(Uri.parse(info.downloadUrl))
