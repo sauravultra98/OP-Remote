@@ -402,7 +402,7 @@ class AndroidTvRemoteManager(private val context: Context) {
                                 ProtoWire.writeLengthDelimitedFrame(out, pong)
                             }
                         }
-                        val nonPingKeys = fields.keys.filter { it != 8 && it != 9 }
+                        val nonPingKeys = fields.keys.filter { it != 8 && it != 9 && it != 50 }
                         if (nonPingKeys.isNotEmpty()) {
                             AppLogger.log("WIFI", "TV msg fields=$nonPingKeys")
                         }
@@ -550,37 +550,29 @@ class AndroidTvRemoteManager(private val context: Context) {
         if (text.isEmpty()) return false
         scope.launch {
             sendMutex.withLock {
-                if (imeSessionActive) {
-                    try {
-                        val batch = ProtoWire.buildMessage {
-                            ProtoWire.fieldBytes(this, 21, ProtoWire.buildMessage {
-                                ProtoWire.fieldVarint(this, 1, imeCounter.toLong())
-                                ProtoWire.fieldVarint(this, 2, fieldCounter.toLong())
-                                ProtoWire.fieldBytes(this, 3, ProtoWire.buildMessage {
-                                    ProtoWire.fieldVarint(this, 1, 1) // insert
-                                    ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
-                                        ProtoWire.fieldVarint(this, 1, 0)
-                                        ProtoWire.fieldVarint(this, 2, 0)
-                                        ProtoWire.fieldString(this, 3, text)
-                                    })
+                try {
+                    val batch = ProtoWire.buildMessage {
+                        ProtoWire.fieldBytes(this, 21, ProtoWire.buildMessage {
+                            ProtoWire.fieldVarint(this, 1, imeCounter.toLong())
+                            ProtoWire.fieldVarint(this, 2, fieldCounter.toLong())
+                            ProtoWire.fieldBytes(this, 3, ProtoWire.buildMessage {
+                                ProtoWire.fieldVarint(this, 1, 1) // insert
+                                ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
+                                    ProtoWire.fieldVarint(this, 1, 0)
+                                    ProtoWire.fieldVarint(this, 2, 0)
+                                    ProtoWire.fieldString(this, 3, text)
                                 })
                             })
-                        }
-                        synchronized(this@AndroidTvRemoteManager) {
-                            ProtoWire.writeLengthDelimitedFrame(out, batch)
-                        }
-                        imeCounter++
-                        AppLogger.log("WIFI", "Sent IME text='$text' (ime=$imeCounter)")
-                    } catch (e: Exception) {
-                        AppLogger.log("WIFI", "IME text failed: ${e.message}")
-                        _connectionState.value = WifiConnectionState.DISCONNECTED
+                        })
                     }
-                } else {
-                    val codes = text.mapNotNull { keyCodeForChar(it) }
-                    codes.forEach { kc ->
-                        sendKeyCodeLocked(out, kc)
-                        kotlinx.coroutines.delay(10)
+                    synchronized(this@AndroidTvRemoteManager) {
+                        ProtoWire.writeLengthDelimitedFrame(out, batch)
                     }
+                    imeCounter++
+                    AppLogger.log("WIFI", "Sent IME text='$text' (ime=$imeCounter field=$fieldCounter)")
+                } catch (e: Exception) {
+                    AppLogger.log("WIFI", "IME text failed: ${e.message}")
+                    _connectionState.value = WifiConnectionState.DISCONNECTED
                 }
             }
         }
