@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ControlCamera
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -320,14 +322,13 @@ fun RemoteScreen(
                             fontSize = 19.sp
                         )
                         Text(
-                            text = if (useTrackpad) "Trackpad" else "D-Pad",
+                            text = "OnePlus Y1S",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = OpColors.VibrantPurple,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(OpColors.VibrantPurple.copy(alpha = 0.08f))
-                                .clickable { useTrackpad = !useTrackpad }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -381,7 +382,8 @@ fun RemoteScreen(
                             onRight = { transmit(RemoteKey.DPAD_RIGHT, "Swipe Right") },
                             onOk = { transmit(RemoteKey.DPAD_OK, "Tap OK") },
                             onBack = { transmit(RemoteKey.BACK, "Back") },
-                            onHome = { transmit(RemoteKey.HOME, "Home") }
+                            onHome = { transmit(RemoteKey.HOME, "Home") },
+                            onToggleMode = { useTrackpad = false }
                         )
                     } else {
                         DpadNavigationCluster(
@@ -391,7 +393,8 @@ fun RemoteScreen(
                             onRight = { transmit(RemoteKey.DPAD_RIGHT, "Right") },
                             onOk = { transmit(RemoteKey.DPAD_OK, "OK") },
                             onBack = { transmit(RemoteKey.BACK, "Back") },
-                            onHome = { transmit(RemoteKey.HOME, "Home") }
+                            onHome = { transmit(RemoteKey.HOME, "Home") },
+                            onToggleMode = { useTrackpad = true }
                         )
                     }
 
@@ -918,7 +921,8 @@ private fun DpadNavigationCluster(
     onRight: () -> Unit,
     onOk: () -> Unit,
     onBack: () -> Unit,
-    onHome: () -> Unit
+    onHome: () -> Unit,
+    onToggleMode: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -941,14 +945,15 @@ private fun DpadNavigationCluster(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .size(144.dp)
-                .shadow(4.dp, CircleShape, ambientColor = Color(0x18000000))
-                .clip(CircleShape)
-                .background(OpColors.InnerSurface),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(144.dp)
+                    .shadow(4.dp, CircleShape, ambientColor = Color(0x18000000))
+                    .clip(CircleShape)
+                    .background(OpColors.InnerSurface),
+                contentAlignment = Alignment.Center
+            ) {
             IconButton(
                 onClick = onUp,
                 modifier = Modifier
@@ -1018,6 +1023,26 @@ private fun DpadNavigationCluster(
                     )
                 }
             }
+            }
+
+            Surface(
+                onClick = onToggleMode,
+                shape = CircleShape,
+                color = OpColors.CardWhite,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(30.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = "Switch to Trackpad",
+                        tint = OpColors.VibrantPurple,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
 
         Surface(
@@ -1046,7 +1071,8 @@ private fun TrackpadNavigationCluster(
     onRight: () -> Unit,
     onOk: () -> Unit,
     onBack: () -> Unit,
-    onHome: () -> Unit
+    onHome: () -> Unit,
+    onToggleMode: () -> Unit
 ) {
     var accX by remember { mutableFloatStateOf(0f) }
     var accY by remember { mutableFloatStateOf(0f) }
@@ -1106,8 +1132,11 @@ private fun TrackpadNavigationCluster(
                     )
                 }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         text = "TRACKPAD",
                         fontSize = 11.sp,
@@ -1121,6 +1150,26 @@ private fun TrackpadNavigationCluster(
                         fontSize = 11.sp,
                         color = OpColors.MutedSlate
                     )
+                }
+
+                Surface(
+                    onClick = onToggleMode,
+                    shape = CircleShape,
+                    color = OpColors.CardWhite,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ControlCamera,
+                            contentDescription = "Switch to D-Pad",
+                            tint = OpColors.VibrantPurple,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
