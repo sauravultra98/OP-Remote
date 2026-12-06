@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.app.DownloadManager
+import android.os.Environment
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -27,6 +29,8 @@ data class OtaUpdateInfo(
 object OtaUpdater {
     private const val CHANNEL_ID = "op_remote_ota"
     private const val NOTIFICATION_ID = 1001
+    const val PREFS_NAME = "op_remote_ota"
+    const val PREF_DOWNLOAD_ID = "pending_download_id"
     private const val RELEASES_API =
         "https://api.github.com/repos/sauravultra98/OP-Remote/releases/latest"
 
@@ -75,6 +79,23 @@ object OtaUpdater {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun downloadUpdate(context: Context, info: OtaUpdateInfo): Long {
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val fileName = "OP-Remote-${info.versionTag}.apk"
+        val request = DownloadManager.Request(Uri.parse(info.downloadUrl))
+            .setTitle("OP Remote ${info.versionTag}")
+            .setDescription("Downloading update inside OP Remote")
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
+        val id = manager.enqueue(request)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(PREF_DOWNLOAD_ID, id).apply()
+        return id
     }
 
     private fun parseBuildNumber(tag: String): Int {
