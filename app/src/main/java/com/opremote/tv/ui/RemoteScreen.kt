@@ -58,6 +58,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +87,7 @@ import com.opremote.tv.ir.RemoteKey
 import com.opremote.tv.ota.OtaUpdateInfo
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.components.AboutSheet
-import com.opremote.tv.ui.components.VolumeRingCard
+import com.opremote.tv.ui.components.VolumeSliderCard
 import com.opremote.tv.ui.theme.OpColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,6 +99,8 @@ fun RemoteScreen(irController: IrController) {
 
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
+    var volumePercent by remember { mutableIntStateOf(44) }
+    var lastSentVolumePercent by remember { mutableIntStateOf(44) }
     var lastActionLabel by remember { mutableStateOf("Ready") }
     var irPulseActive by remember { mutableStateOf(false) }
     var showNativeKeyboard by remember { mutableStateOf(false) }
@@ -143,11 +146,30 @@ fun RemoteScreen(irController: IrController) {
 
     fun handleVolumeStep(delta: Int) {
         if (delta == 0) return
+        val updated = (volumePercent + delta * 4).coerceIn(1, 100)
+        if (updated == volumePercent) return
         if (isMuted) isMuted = false
         val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
         irController.sendKey(key)
         irController.triggerStepHaptic()
-        lastActionLabel = if (delta > 0) "Volume +" else "Volume -"
+        volumePercent = updated
+        lastSentVolumePercent = updated
+        lastActionLabel = "Volume $volumePercent%"
+        irPulseActive = true
+    }
+
+    fun commitSliderVolume() {
+        val difference = volumePercent - lastSentVolumePercent
+        val steps = (difference / 4f).toInt()
+        if (steps == 0) return
+        if (isMuted) isMuted = false
+        val key = if (steps > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
+        repeat(kotlin.math.abs(steps)) {
+            irController.sendKey(key)
+            irController.triggerStepHaptic()
+        }
+        lastSentVolumePercent = (lastSentVolumePercent + steps * 4).coerceIn(1, 100)
+        lastActionLabel = "Volume $volumePercent%"
         irPulseActive = true
     }
 
@@ -257,13 +279,16 @@ fun RemoteScreen(irController: IrController) {
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Row 2: Rotary Volume Ring + -/+ (No fake percentage)
-                    VolumeRingCard(
+                    // Row 2: Volume slider with estimated 1–100 level
+                    VolumeSliderCard(
+                        volumePercent = volumePercent,
                         isMuted = isMuted,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(140.dp),
-                        onVolumeStep = { delta -> handleVolumeStep(delta) }
+                        onVolumeStep = { delta -> handleVolumeStep(delta) },
+                        onVolumeChange = { value -> volumePercent = value.coerceIn(1, 100) },
+                        onVolumeChangeFinished = { commitSliderVolume() }
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
