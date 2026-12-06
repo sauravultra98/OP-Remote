@@ -1,9 +1,7 @@
 package com.opremote.tv.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -160,8 +158,11 @@ fun RemoteScreen(irController: IrController) {
 
     fun commitSliderVolume() {
         val difference = volumePercent - lastSentVolumePercent
-        val steps = (difference / 4f).toInt()
-        if (steps == 0) return
+        val steps = kotlin.math.round(difference / 4f).toInt()
+        if (steps == 0) {
+            volumePercent = lastSentVolumePercent
+            return
+        }
         if (isMuted) isMuted = false
         val key = if (steps > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
         repeat(kotlin.math.abs(steps)) {
@@ -169,6 +170,7 @@ fun RemoteScreen(irController: IrController) {
             irController.triggerStepHaptic()
         }
         lastSentVolumePercent = (lastSentVolumePercent + steps * 4).coerceIn(1, 100)
+        volumePercent = lastSentVolumePercent
         lastActionLabel = "Volume $volumePercent%"
         irPulseActive = true
     }
@@ -193,8 +195,7 @@ fun RemoteScreen(irController: IrController) {
                 irPulseActive = irPulseActive,
                 updateInfo = updateInfo,
                 onDownloadUpdate = { info ->
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
-                    context.startActivity(intent)
+                    OtaUpdater.downloadUpdate(context, info)
                 },
                 onOpenAbout = { showAboutSheet = true }
             )
@@ -264,8 +265,14 @@ fun RemoteScreen(irController: IrController) {
                             isMuted = isMuted,
                             modifier = Modifier.weight(1f),
                             onToggle = {
-                                isMuted = !isMuted
-                                transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
+                                val nextMuted = !isMuted
+                                if (irController.sendKey(RemoteKey.MUTE)) {
+                                    isMuted = nextMuted
+                                    lastActionLabel = if (isMuted) "Muted" else "Unmuted"
+                                    irPulseActive = true
+                                } else {
+                                    lastActionLabel = "IR unavailable"
+                                }
                             }
                         )
                         PowerOffPillButton(
