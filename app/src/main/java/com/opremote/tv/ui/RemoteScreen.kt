@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,15 +89,23 @@ import com.opremote.tv.ota.OtaUpdateInfo
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.components.AboutSheet
 import com.opremote.tv.ui.components.VolumeSliderCard
+import com.opremote.tv.ui.components.WifiPairSheet
 import com.opremote.tv.ui.theme.OpColors
+import com.opremote.tv.wifi.AndroidTvRemoteManager
+import com.opremote.tv.wifi.WifiConnectionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun RemoteScreen(irController: IrController) {
+fun RemoteScreen(
+    irController: IrController,
+    wifiManager: AndroidTvRemoteManager
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val wifiState by wifiManager.connectionState.collectAsState()
 
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
@@ -106,6 +116,7 @@ fun RemoteScreen(irController: IrController) {
     var irPulseActive by remember { mutableStateOf(false) }
     var showNativeKeyboard by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
+    var showWifiPairSheet by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<OtaUpdateInfo?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -117,6 +128,7 @@ fun RemoteScreen(irController: IrController) {
     }
 
     LaunchedEffect(Unit) {
+        wifiManager.autoConnectIfPaired()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -139,10 +151,40 @@ fun RemoteScreen(irController: IrController) {
         }
     }
 
+    fun wifiKeyCodeFor(key: RemoteKey): Int? = when (key) {
+        RemoteKey.POWER -> AndroidTvRemoteManager.KeyCodes.POWER
+        RemoteKey.MUTE -> AndroidTvRemoteManager.KeyCodes.MUTE
+        RemoteKey.VOL_UP -> AndroidTvRemoteManager.KeyCodes.VOLUME_UP
+        RemoteKey.VOL_DOWN -> AndroidTvRemoteManager.KeyCodes.VOLUME_DOWN
+        RemoteKey.DPAD_UP -> AndroidTvRemoteManager.KeyCodes.DPAD_UP
+        RemoteKey.DPAD_DOWN -> AndroidTvRemoteManager.KeyCodes.DPAD_DOWN
+        RemoteKey.DPAD_LEFT -> AndroidTvRemoteManager.KeyCodes.DPAD_LEFT
+        RemoteKey.DPAD_RIGHT -> AndroidTvRemoteManager.KeyCodes.DPAD_RIGHT
+        RemoteKey.DPAD_OK -> AndroidTvRemoteManager.KeyCodes.DPAD_CENTER
+        RemoteKey.BACK -> AndroidTvRemoteManager.KeyCodes.BACK
+        RemoteKey.HOME -> AndroidTvRemoteManager.KeyCodes.HOME
+        RemoteKey.SEARCH -> AndroidTvRemoteManager.KeyCodes.SEARCH
+        RemoteKey.KEYBOARD_ENTER -> AndroidTvRemoteManager.KeyCodes.ENTER
+        RemoteKey.KEYBOARD_BACKSPACE -> AndroidTvRemoteManager.KeyCodes.DEL
+        RemoteKey.KEYBOARD_SPACE -> null
+    }
+
     fun transmit(key: RemoteKey, label: String) {
-        irController.sendKey(key)
+        val wifiCode = wifiKeyCodeFor(key)
+        val sentWifi = if (wifiState == WifiConnectionState.CONNECTED && wifiCode != null) {
+            wifiManager.sendKeyCode(wifiCode)
+        } else {
+            false
+        }
+        val shouldSendIr = !sentWifi ||
+            key == RemoteKey.POWER ||
+            key == RemoteKey.VOL_UP ||
+            key == RemoteKey.VOL_DOWN
+        val sentIr = if (shouldSendIr) irController.sendKey(key) else false
+        if (sentWifi && !sentIr) irController.triggerStepHaptic()
+
         lastActionLabel = label
-        irPulseActive = true
+        irPulseActive = sentWifi || sentIr
     }
 
     fun handleVolumeStep(delta: Int) {
@@ -152,6 +194,9 @@ fun RemoteScreen(irController: IrController) {
         if (isMuted) isMuted = false
         val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
         irController.sendKey(key)
+        if (wifiState == WifiConnectionState.CONNECTED) {
+            wifiKeyCodeFor(key)?.let { wifiManager.sendKeyCode(it) }
+        }
         irController.triggerStepHaptic()
         volumePercent = updated
         lastSentVolumePercent = updated.toInt()
@@ -204,11 +249,13 @@ fun RemoteScreen(irController: IrController) {
             // 1. Compact Top Header
             TopHeader(
                 hasIr = irController.hasIrBlaster,
+                wifiConnected = wifiState == WifiConnectionState.CONNECTED,
                 irPulseActive = irPulseActive,
                 updateInfo = updateInfo,
                 onDownloadUpdate = { info ->
                     OtaUpdater.downloadUpdate(context, info)
                 },
+                onOpenWifiPair = { showWifiPairSheet = true },
                 onOpenAbout = { showAboutSheet = true }
             )
 
@@ -337,10 +384,8 @@ fun RemoteScreen(irController: IrController) {
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
             onKeyboardClick = {
-                val sent = irController.sendKey(RemoteKey.SEARCH)
-                lastActionLabel = if (sent) "Search & Type" else "IR unavailable"
-                irPulseActive = sent
-                showNativeKeyboard = sent
+                transmit(RemoteKey.SEARCH, "Search & Type")
+                showNativeKeyboard = true
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
@@ -350,15 +395,27 @@ fun RemoteScreen(irController: IrController) {
         TvSearchControlSheet(
             onDismiss = { showNativeKeyboard = false },
             onCharTyped = { ch ->
-                val sent = irController.sendChar(ch)
-                lastActionLabel = if (sent) "Typed '$ch'" else "IR unavailable"
-                irPulseActive = sent
+                val sentWifi = if (wifiState == WifiConnectionState.CONNECTED) {
+                    wifiManager.sendText(ch.toString())
+                } else {
+                    false
+                }
+                val sentIr = if (!sentWifi) irController.sendChar(ch) else false
+                lastActionLabel = if (sentWifi || sentIr) "Typed '$ch'" else "Pair Wi-Fi to type"
+                irPulseActive = sentWifi || sentIr
             },
             onBackspace = { transmit(RemoteKey.KEYBOARD_BACKSPACE, "Backspace") },
             onSearchSubmit = {
                 transmit(RemoteKey.KEYBOARD_ENTER, "Search")
                 showNativeKeyboard = false
             }
+        )
+    }
+
+    if (showWifiPairSheet) {
+        WifiPairSheet(
+            wifiManager = wifiManager,
+            onDismiss = { showWifiPairSheet = false }
         )
     }
 
@@ -485,9 +542,11 @@ private fun TvSearchControlSheet(
 @Composable
 private fun TopHeader(
     hasIr: Boolean,
+    wifiConnected: Boolean,
     irPulseActive: Boolean,
     updateInfo: OtaUpdateInfo?,
     onDownloadUpdate: (OtaUpdateInfo) -> Unit,
+    onOpenWifiPair: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     Row(
@@ -534,6 +593,7 @@ private fun TopHeader(
                             .background(
                                 when {
                                     irPulseActive -> OpColors.BrightGreen
+                                    wifiConnected -> OpColors.BrightGreen
                                     hasIr -> OpColors.BrightGreen.copy(alpha = 0.7f)
                                     else -> OpColors.WarmAmber
                                 }
@@ -541,7 +601,12 @@ private fun TopHeader(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (hasIr) "IR Blaster Ready" else "Demo Mode • No IR",
+                        text = when {
+                            wifiConnected && hasIr -> "IR + Wi-Fi Ready"
+                            wifiConnected -> "Wi-Fi Connected"
+                            hasIr -> "IR Ready • Pair Wi-Fi"
+                            else -> "Demo Mode • No IR"
+                        },
                         fontSize = 11.sp,
                         color = OpColors.MutedSlate
                     )
@@ -578,6 +643,32 @@ private fun TopHeader(
                             color = Color.White
                         )
                     }
+                }
+            }
+
+            Surface(
+                onClick = onOpenWifiPair,
+                shape = RoundedCornerShape(16.dp),
+                color = if (wifiConnected) OpColors.BrightGreen else OpColors.VibrantPurple,
+                shadowElevation = 4.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = "Wi-Fi TV Pairing",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (wifiConnected) "Wi-Fi" else "Pair",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                 }
             }
 

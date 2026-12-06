@@ -1,0 +1,531 @@
+package com.opremote.tv.wifi
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.view.KeyEvent
+import com.opremote.tv.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+data class DiscoveredTv(
+    val name: String,
+    val hostIp: String
+)
+
+enum class WifiConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    AWAITING_PIN,
+    CONNECTED
+}
+
+class AndroidTvRemoteManager(private val context: Context) {
+
+    private companion object {
+        const val KEY_ALIAS = "op_remote_tv_v2"
+        const val PREFS_NAME = "op_remote_wifi"
+        const val PREF_TV_IP = "paired_tv_ip"
+        const val PREF_TV_NAME = "paired_tv_name"
+        const val SERVICE_TYPE = "_androidtvremote2._tcp."
+        const val PAIRING_PORT = 6467
+        const val REMOTE_PORT = 6466
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _connectionState = MutableStateFlow(WifiConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<WifiConnectionState> = _connectionState.asStateFlow()
+
+    private val _discoveredTvs = MutableStateFlow<List<DiscoveredTv>>(emptyList())
+    val discoveredTvs: StateFlow<List<DiscoveredTv>> = _discoveredTvs.asStateFlow()
+
+    private val _pairedTvName = MutableStateFlow(prefs.getString(PREF_TV_NAME, null))
+    val pairedTvName: StateFlow<String?> = _pairedTvName.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private var remoteSocket: SSLSocket? = null
+    private var remoteOut: OutputStream? = null
+    private var readerJob: Job? = null
+
+    private var pairingSocket: SSLSocket? = null
+    private var pairingOut: OutputStream? = null
+    private var pairingIn: InputStream? = null
+    private var pairingClientCert: X509Certificate? = null
+    private var pairingServerCert: X509Certificate? = null
+    private var pairingTargetIp: String? = null
+    private var pairingTargetName: String? = null
+
+    private var imeCounter = 1
+    private var fieldCounter = 0
+
+    private var nsdManager: NsdManager? = null
+    private var discoveryListener: NsdManager.DiscoveryListener? = null
+
+    val isConnected: Boolean
+        get() = _connectionState.value == WifiConnectionState.CONNECTED
+
+    val savedTvIp: String?
+        get() = prefs.getString(PREF_TV_IP, null)
+
+    fun autoConnectIfPaired() {
+        val ip = savedTvIp ?: return
+        if (_connectionState.value == WifiConnectionState.CONNECTED ||
+            _connectionState.value == WifiConnectionState.CONNECTING
+        ) return
+        scope.launch {
+            connectRemote(ip)
+        }
+    }
+
+    fun startDiscovery() {
+        stopDiscovery()
+        _discoveredTvs.value = emptyList()
+        try {
+            val manager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+            nsdManager = manager
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(regType: String) {}
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    if (service.serviceType.contains("androidtvremote2")) {
+                        @Suppress("DEPRECATION")
+                        manager.resolveService(service, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                @Suppress("DEPRECATION")
+                                val host = resolved.host?.hostAddress ?: return
+                                val tv = DiscoveredTv(
+                                    name = resolved.serviceName.ifBlank { "OnePlus TV" },
+                                    hostIp = host
+                                )
+                                val current = _discoveredTvs.value
+                                if (current.none { it.hostIp == tv.hostIp }) {
+                                    _discoveredTvs.value = current + tv
+                                }
+                            }
+                        })
+                    }
+                }
+                override fun onServiceLost(service: NsdServiceInfo) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            }
+            discoveryListener = listener
+            manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (_: Exception) {
+            // Manual IP entry remains available
+        }
+    }
+
+    fun stopDiscovery() {
+        try {
+            discoveryListener?.let { nsdManager?.stopServiceDiscovery(it) }
+        } catch (_: Exception) {
+        } finally {
+            discoveryListener = null
+        }
+    }
+
+    fun startPairing(ip: String, tvName: String = "OnePlus TV") {
+        scope.launch {
+            closePairingSocket()
+            _connectionState.value = WifiConnectionState.CONNECTING
+            _statusMessage.value = "Connecting to $ip..."
+            try {
+                val sslCtx = createSslContext()
+                val socket = sslCtx.socketFactory.createSocket(ip, PAIRING_PORT) as SSLSocket
+                socket.soTimeout = 15000
+                socket.startHandshake()
+
+                val serverCert = socket.session.peerCertificates.firstOrNull() as? X509Certificate
+                    ?: throw IllegalStateException("No TV certificate")
+                val clientCert = getOrCreateClientCertificate()
+
+                val out = socket.outputStream
+                val input = socket.inputStream
+
+                // 1. PairingRequest
+                val req = ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 2)
+                    ProtoWire.fieldVarint(this, 2, 200)
+                    ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
+                        ProtoWire.fieldString(this, 1, "opremote")
+                        ProtoWire.fieldString(this, 2, "OP Remote")
+                    })
+                }
+                ProtoWire.writeLengthDelimitedFrame(out, req)
+                ProtoWire.readLengthDelimitedFrame(input) // PairingRequestAck
+
+                // 2. PairingOption
+                val opt = ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 2)
+                    ProtoWire.fieldVarint(this, 2, 200)
+                    ProtoWire.fieldBytes(this, 20, ProtoWire.buildMessage {
+                        ProtoWire.fieldBytes(this, 1, ProtoWire.buildMessage {
+                            ProtoWire.fieldVarint(this, 1, 3) // HEXADECIMAL
+                            ProtoWire.fieldVarint(this, 2, 6)
+                        })
+                        ProtoWire.fieldVarint(this, 3, 1) // ROLE_TYPE_INPUT
+                    })
+                }
+                ProtoWire.writeLengthDelimitedFrame(out, opt)
+                ProtoWire.readLengthDelimitedFrame(input) // PairingOption
+
+                // 3. PairingConfiguration
+                val cfg = ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 2)
+                    ProtoWire.fieldVarint(this, 2, 200)
+                    ProtoWire.fieldBytes(this, 30, ProtoWire.buildMessage {
+                        ProtoWire.fieldBytes(this, 1, ProtoWire.buildMessage {
+                            ProtoWire.fieldVarint(this, 1, 3)
+                            ProtoWire.fieldVarint(this, 2, 6)
+                        })
+                        ProtoWire.fieldVarint(this, 2, 1)
+                    })
+                }
+                ProtoWire.writeLengthDelimitedFrame(out, cfg)
+                ProtoWire.readLengthDelimitedFrame(input) // PairingConfigurationAck
+
+                pairingSocket = socket
+                pairingOut = out
+                pairingIn = input
+                pairingClientCert = clientCert
+                pairingServerCert = serverCert
+                pairingTargetIp = ip
+                pairingTargetName = tvName
+
+                _connectionState.value = WifiConnectionState.AWAITING_PIN
+                _statusMessage.value = "Enter the 6-character code shown on your TV"
+            } catch (e: Exception) {
+                closePairingSocket()
+                _connectionState.value = WifiConnectionState.DISCONNECTED
+                _statusMessage.value = "Pairing failed: ${e.message ?: "Check TV IP & Wi-Fi"}"
+            }
+        }
+    }
+
+    fun submitPairingPin(pin: String) {
+        val cleanPin = pin.trim().uppercase()
+        if (cleanPin.length < 6) {
+            _statusMessage.value = "Enter all 6 characters shown on your TV"
+            return
+        }
+        scope.launch {
+            try {
+                val out = pairingOut ?: throw IllegalStateException("Pairing session closed")
+                val input = pairingIn ?: throw IllegalStateException("Pairing session closed")
+                val clientPub = pairingClientCert?.publicKey as? RSAPublicKey
+                    ?: throw IllegalStateException("Missing client key")
+                val serverPub = pairingServerCert?.publicKey as? RSAPublicKey
+                    ?: throw IllegalStateException("Missing TV key")
+
+                val nonceBytes = hexToBytes(cleanPin.substring(2, 6))
+                val digest = MessageDigest.getInstance("SHA-256").apply {
+                    update(stripLeadingZero(clientPub.modulus))
+                    update(stripLeadingZero(clientPub.publicExponent))
+                    update(stripLeadingZero(serverPub.modulus))
+                    update(stripLeadingZero(serverPub.publicExponent))
+                    update(nonceBytes)
+                }.digest()
+
+                val secretMsg = ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 2)
+                    ProtoWire.fieldVarint(this, 2, 200)
+                    ProtoWire.fieldBytes(this, 40, ProtoWire.buildMessage {
+                        ProtoWire.fieldBytes(this, 1, digest)
+                    })
+                }
+                ProtoWire.writeLengthDelimitedFrame(out, secretMsg)
+                val ackFrame = ProtoWire.readLengthDelimitedFrame(input)
+                val fields = ProtoWire.parseFields(ackFrame)
+                val status = (fields[2]?.firstOrNull() as? Long) ?: 0L
+
+                val ip = pairingTargetIp ?: ""
+                val name = pairingTargetName ?: "OnePlus TV"
+                closePairingSocket()
+
+                if (status == 200L && ip.isNotBlank()) {
+                    prefs.edit()
+                        .putString(PREF_TV_IP, ip)
+                        .putString(PREF_TV_NAME, name)
+                        .apply()
+                    _pairedTvName.value = name
+                    _statusMessage.value = "Paired with $name!"
+                    connectRemote(ip)
+                } else {
+                    _connectionState.value = WifiConnectionState.DISCONNECTED
+                    _statusMessage.value = "Incorrect PIN. Please try pairing again."
+                }
+            } catch (e: Exception) {
+                closePairingSocket()
+                _connectionState.value = WifiConnectionState.DISCONNECTED
+                _statusMessage.value = "PIN verification failed: ${e.message ?: "Retry"}"
+            }
+        }
+    }
+
+    private suspend fun connectRemote(ip: String) = withContext(Dispatchers.IO) {
+        disconnectRemote()
+        _connectionState.value = WifiConnectionState.CONNECTING
+        try {
+            val sslCtx = createSslContext()
+            val socket = sslCtx.socketFactory.createSocket(ip, REMOTE_PORT) as SSLSocket
+            socket.soTimeout = 0
+            socket.startHandshake()
+
+            val out = socket.outputStream
+            val input = socket.inputStream
+
+            // Read TV RemoteConfigure
+            ProtoWire.readLengthDelimitedFrame(input)
+
+            // Send Client RemoteConfigure
+            val clientCfg = ProtoWire.buildMessage {
+                ProtoWire.fieldBytes(this, 1, ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 622)
+                    ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
+                        ProtoWire.fieldString(this, 1, Build.MODEL)
+                        ProtoWire.fieldString(this, 2, Build.MANUFACTURER)
+                        ProtoWire.fieldVarint(this, 3, 1)
+                        ProtoWire.fieldString(this, 4, "1")
+                        ProtoWire.fieldString(this, 5, BuildConfig.APPLICATION_ID)
+                        ProtoWire.fieldString(this, 6, BuildConfig.VERSION_NAME)
+                    })
+                })
+            }
+            ProtoWire.writeLengthDelimitedFrame(out, clientCfg)
+
+            // Read RemoteSetActive
+            ProtoWire.readLengthDelimitedFrame(input)
+
+            // Send RemoteSetActive
+            val setActive = ProtoWire.buildMessage {
+                ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
+                    ProtoWire.fieldVarint(this, 1, 622)
+                })
+            }
+            ProtoWire.writeLengthDelimitedFrame(out, setActive)
+
+            remoteSocket = socket
+            remoteOut = out
+            _connectionState.value = WifiConnectionState.CONNECTED
+            _statusMessage.value = "Connected via Wi-Fi"
+
+            readerJob = scope.launch {
+                try {
+                    while (true) {
+                        val frame = ProtoWire.readLengthDelimitedFrame(input)
+                        val fields = ProtoWire.parseFields(frame)
+                        // Reply to RemotePingRequest (field 8) with RemotePingResponse (field 9)
+                        val pingBytes = fields[8]?.firstOrNull() as? ByteArray
+                        if (pingBytes != null) {
+                            val pingFields = ProtoWire.parseFields(pingBytes)
+                            val val1 = (pingFields[1]?.firstOrNull() as? Long) ?: 0L
+                            val pong = ProtoWire.buildMessage {
+                                ProtoWire.fieldBytes(this, 9, ProtoWire.buildMessage {
+                                    ProtoWire.fieldVarint(this, 1, val1)
+                                })
+                            }
+                            synchronized(this@AndroidTvRemoteManager) {
+                                ProtoWire.writeLengthDelimitedFrame(out, pong)
+                            }
+                        }
+                        // Track IME field counter if TV sends RemoteImeShowRequest (field 22)
+                        val imeShowBytes = fields[22]?.firstOrNull() as? ByteArray
+                        if (imeShowBytes != null) {
+                            val imeFields = ProtoWire.parseFields(imeShowBytes)
+                            val batchBytes = imeFields[1]?.firstOrNull() as? ByteArray
+                            if (batchBytes != null) {
+                                val batchFields = ProtoWire.parseFields(batchBytes)
+                                (batchFields[1]?.firstOrNull() as? Long)?.let { imeCounter = it.toInt() }
+                                (batchFields[2]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    _connectionState.value = WifiConnectionState.DISCONNECTED
+                }
+            }
+        } catch (_: Exception) {
+            disconnectRemote()
+            _connectionState.value = WifiConnectionState.DISCONNECTED
+        }
+    }
+
+    fun sendKeyCode(keyCode: Int): Boolean {
+        val out = remoteOut ?: return false
+        scope.launch {
+            try {
+                val msg = ProtoWire.buildMessage {
+                    ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
+                        ProtoWire.fieldVarint(this, 1, keyCode.toLong())
+                        ProtoWire.fieldVarint(this, 2, 3) // SHORT press
+                    })
+                }
+                synchronized(this@AndroidTvRemoteManager) {
+                    ProtoWire.writeLengthDelimitedFrame(out, msg)
+                }
+            } catch (_: Exception) {
+                _connectionState.value = WifiConnectionState.DISCONNECTED
+            }
+        }
+        return true
+    }
+
+    fun sendText(text: String): Boolean {
+        val out = remoteOut ?: return false
+        scope.launch {
+            try {
+                val msg = ProtoWire.buildMessage {
+                    ProtoWire.fieldBytes(this, 21, ProtoWire.buildMessage {
+                        ProtoWire.fieldVarint(this, 1, imeCounter.toLong())
+                        ProtoWire.fieldVarint(this, 2, fieldCounter.toLong())
+                        ProtoWire.fieldBytes(this, 3, ProtoWire.buildMessage {
+                            ProtoWire.fieldVarint(this, 1, 1) // insert
+                            ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
+                                ProtoWire.fieldVarint(this, 1, 0)
+                                ProtoWire.fieldVarint(this, 2, 0)
+                                ProtoWire.fieldString(this, 3, text)
+                            })
+                        })
+                    })
+                }
+                synchronized(this@AndroidTvRemoteManager) {
+                    ProtoWire.writeLengthDelimitedFrame(out, msg)
+                }
+            } catch (_: Exception) {
+                _connectionState.value = WifiConnectionState.DISCONNECTED
+            }
+        }
+        return true
+    }
+
+    fun unpair() {
+        prefs.edit().clear().apply()
+        _pairedTvName.value = null
+        disconnectRemote()
+    }
+
+    private fun disconnectRemote() {
+        readerJob?.cancel()
+        readerJob = null
+        try {
+            remoteSocket?.close()
+        } catch (_: Exception) {
+        } finally {
+            remoteSocket = null
+            remoteOut = null
+        }
+    }
+
+    private fun closePairingSocket() {
+        try {
+            pairingSocket?.close()
+        } catch (_: Exception) {
+        } finally {
+            pairingSocket = null
+            pairingOut = null
+            pairingIn = null
+        }
+    }
+
+    private fun getOrCreateClientCertificate(): X509Certificate {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getCertificate(KEY_ALIAS) as? X509Certificate
+        if (existing != null) return existing
+
+        val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setKeySize(2048)
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+            .build()
+        kpg.initialize(spec)
+        kpg.generateKeyPair()
+        return ks.getCertificate(KEY_ALIAS) as X509Certificate
+    }
+
+    private fun createSslContext(): SSLContext {
+        getOrCreateClientCertificate()
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(ks, null)
+        }
+        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        })
+        return SSLContext.getInstance("TLS").apply {
+            init(kmf.keyManagers, trustAll, SecureRandom())
+        }
+    }
+
+    private fun stripLeadingZero(value: BigInteger): ByteArray {
+        val bytes = value.toByteArray()
+        return if (bytes.size > 1 && bytes[0] == 0.toByte()) {
+            bytes.copyOfRange(1, bytes.size)
+        } else {
+            bytes
+        }
+    }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val len = hex.length
+        val out = ByteArray(len / 2)
+        var i = 0
+        while (i < len) {
+            out[i / 2] = ((Character.digit(hex[i], 16) shl 4) + Character.digit(hex[i + 1], 16)).toByte()
+            i += 2
+        }
+        return out
+    }
+
+    object KeyCodes {
+        const val HOME = KeyEvent.KEYCODE_HOME
+        const val BACK = KeyEvent.KEYCODE_BACK
+        const val DPAD_UP = KeyEvent.KEYCODE_DPAD_UP
+        const val DPAD_DOWN = KeyEvent.KEYCODE_DPAD_DOWN
+        const val DPAD_LEFT = KeyEvent.KEYCODE_DPAD_LEFT
+        const val DPAD_RIGHT = KeyEvent.KEYCODE_DPAD_RIGHT
+        const val DPAD_CENTER = KeyEvent.KEYCODE_DPAD_CENTER
+        const val VOLUME_UP = KeyEvent.KEYCODE_VOLUME_UP
+        const val VOLUME_DOWN = KeyEvent.KEYCODE_VOLUME_DOWN
+        const val POWER = KeyEvent.KEYCODE_POWER
+        const val MUTE = KeyEvent.KEYCODE_VOLUME_MUTE
+        const val SEARCH = KeyEvent.KEYCODE_SEARCH
+        const val ENTER = KeyEvent.KEYCODE_ENTER
+        const val DEL = KeyEvent.KEYCODE_DEL
+    }
+}
