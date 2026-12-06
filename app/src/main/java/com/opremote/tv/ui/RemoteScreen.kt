@@ -200,13 +200,15 @@ fun RemoteScreen(
 
     fun handleVolumeStep(delta: Int) {
         if (delta == 0) return
-        val updated = (volumePercent + delta * 4f).coerceIn(1f, 100f)
+        val updated = (volumePercent + delta).coerceIn(0f, 100f)
         if (updated == volumePercent) return
         if (isMuted) isMuted = false
         val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
-        irController.sendKey(key)
-        if (wifiState == WifiConnectionState.CONNECTED) {
-            wifiKeyCodeFor(key)?.let { wifiManager.sendKeyCode(it) }
+        val wifiCode = wifiKeyCodeFor(key)
+        if (wifiState == WifiConnectionState.CONNECTED && wifiCode != null) {
+            wifiManager.sendKeyCode(wifiCode)
+        } else {
+            irController.sendKey(key)
         }
         irController.triggerStepHaptic()
         volumePercent = updated
@@ -216,28 +218,33 @@ fun RemoteScreen(
     }
 
     fun commitSliderVolume() {
-        // Preserve the exact finger-selected thumb position; the TV receives discrete IR presses.
-        val target = volumePercent
-        val steps = kotlin.math.round((target - lastSentVolumePercent) / 4f).toInt()
+        val target = volumePercent.coerceIn(0f, 100f)
+        val steps = kotlin.math.round(target - lastSentVolumePercent).toInt()
         if (steps == 0) return
 
         volumeSendJob?.cancel()
         if (isMuted) isMuted = false
         val key = if (steps > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
+        val wifiCode = wifiKeyCodeFor(key)
         val direction = if (steps > 0) 1 else -1
-        val count = kotlin.math.abs(steps).coerceAtMost(25)
+        val count = kotlin.math.abs(steps).coerceAtMost(100)
 
-        // Pace IR transmissions so they don't block the Compose UI or overwhelm the TV receiver.
         volumeSendJob = scope.launch {
             repeat(count) {
-                if (!irController.sendKey(key)) {
+                val useWifi = wifiState == WifiConnectionState.CONNECTED && wifiCode != null
+                val sent = if (useWifi) {
+                    wifiManager.sendKeyCode(wifiCode!!)
+                } else {
+                    irController.sendKey(key)
+                }
+                if (!sent) {
                     lastActionLabel = "IR unavailable"
                     return@launch
                 }
-                lastSentVolumePercent = (lastSentVolumePercent + direction * 4).coerceIn(1, 100)
+                lastSentVolumePercent = (lastSentVolumePercent + direction).coerceIn(0, 100)
                 irController.triggerStepHaptic()
                 irPulseActive = true
-                delay(85)
+                delay(if (useWifi) 35 else 65)
             }
             lastActionLabel = "Volume ${target.toInt()}%"
         }

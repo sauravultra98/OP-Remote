@@ -378,6 +378,7 @@ class AndroidTvRemoteManager(private val context: Context) {
                                 val batchFields = ProtoWire.parseFields(batchBytes)
                                 (batchFields[1]?.firstOrNull() as? Long)?.let { imeCounter = it.toInt() }
                                 (batchFields[2]?.firstOrNull() as? Long)?.let { fieldCounter = it.toInt() }
+                                AppLogger.log("WIFI", "TV IME active (ime=$imeCounter field=$fieldCounter)")
                             }
                         }
                     }
@@ -395,7 +396,8 @@ class AndroidTvRemoteManager(private val context: Context) {
 
     fun sendKeyCode(keyCode: Int): Boolean {
         val out = remoteOut ?: run {
-            AppLogger.log("WIFI", "Skipped keyCode=$keyCode (not connected)")
+            AppLogger.log("WIFI", "Skipped keyCode=$keyCode (reconnecting)")
+            autoConnectIfPaired()
             return false
         }
         scope.launch {
@@ -408,7 +410,8 @@ class AndroidTvRemoteManager(private val context: Context) {
 
     fun sendText(text: String): Boolean {
         val out = remoteOut ?: run {
-            AppLogger.log("WIFI", "Skipped text (not connected)")
+            AppLogger.log("WIFI", "Skipped text (reconnecting)")
+            autoConnectIfPaired()
             return false
         }
         val codes = text.mapNotNull { keyCodeForChar(it) }
