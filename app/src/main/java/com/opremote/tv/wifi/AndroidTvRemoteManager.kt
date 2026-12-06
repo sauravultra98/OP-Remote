@@ -390,14 +390,24 @@ class AndroidTvRemoteManager(private val context: Context) {
         val out = remoteOut ?: return false
         scope.launch {
             try {
-                val msg = ProtoWire.buildMessage {
+                val down = ProtoWire.buildMessage {
                     ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
                         ProtoWire.fieldVarint(this, 1, keyCode.toLong())
-                        ProtoWire.fieldVarint(this, 2, 3) // SHORT press
+                        ProtoWire.fieldVarint(this, 2, 1) // START_LONG (key down)
+                    })
+                }
+                val up = ProtoWire.buildMessage {
+                    ProtoWire.fieldBytes(this, 10, ProtoWire.buildMessage {
+                        ProtoWire.fieldVarint(this, 1, keyCode.toLong())
+                        ProtoWire.fieldVarint(this, 2, 2) // END_LONG (key up)
                     })
                 }
                 synchronized(this@AndroidTvRemoteManager) {
-                    ProtoWire.writeLengthDelimitedFrame(out, msg)
+                    ProtoWire.writeLengthDelimitedFrame(out, down)
+                }
+                kotlinx.coroutines.delay(25)
+                synchronized(this@AndroidTvRemoteManager) {
+                    ProtoWire.writeLengthDelimitedFrame(out, up)
                 }
             } catch (_: Exception) {
                 _connectionState.value = WifiConnectionState.DISCONNECTED
@@ -407,31 +417,32 @@ class AndroidTvRemoteManager(private val context: Context) {
     }
 
     fun sendText(text: String): Boolean {
-        val out = remoteOut ?: return false
-        scope.launch {
-            try {
-                val msg = ProtoWire.buildMessage {
-                    ProtoWire.fieldBytes(this, 21, ProtoWire.buildMessage {
-                        ProtoWire.fieldVarint(this, 1, imeCounter.toLong())
-                        ProtoWire.fieldVarint(this, 2, fieldCounter.toLong())
-                        ProtoWire.fieldBytes(this, 3, ProtoWire.buildMessage {
-                            ProtoWire.fieldVarint(this, 1, 1) // insert
-                            ProtoWire.fieldBytes(this, 2, ProtoWire.buildMessage {
-                                ProtoWire.fieldVarint(this, 1, 0)
-                                ProtoWire.fieldVarint(this, 2, 0)
-                                ProtoWire.fieldString(this, 3, text)
-                            })
-                        })
-                    })
-                }
-                synchronized(this@AndroidTvRemoteManager) {
-                    ProtoWire.writeLengthDelimitedFrame(out, msg)
-                }
-            } catch (_: Exception) {
-                _connectionState.value = WifiConnectionState.DISCONNECTED
+        if (remoteOut == null) return false
+        var sentAny = false
+        text.forEach { ch ->
+            val kc = keyCodeForChar(ch)
+            if (kc != null) {
+                sendKeyCode(kc)
+                sentAny = true
             }
         }
-        return true
+        return sentAny
+    }
+
+    private fun keyCodeForChar(ch: Char): Int? {
+        val lower = ch.lowercaseChar()
+        return when {
+            lower in 'a'..'z' -> KeyEvent.KEYCODE_A + (lower - 'a')
+            lower in '0'..'9' -> KeyEvent.KEYCODE_0 + (lower - '0')
+            lower == ' ' -> KeyEvent.KEYCODE_SPACE
+            lower == '.' -> KeyEvent.KEYCODE_PERIOD
+            lower == ',' -> KeyEvent.KEYCODE_COMMA
+            lower == '-' -> KeyEvent.KEYCODE_MINUS
+            lower == '/' -> KeyEvent.KEYCODE_SLASH
+            lower == '@' -> KeyEvent.KEYCODE_AT
+            lower == '\n' -> KeyEvent.KEYCODE_ENTER
+            else -> null
+        }
     }
 
     fun unpair() {

@@ -73,6 +73,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
@@ -110,6 +114,7 @@ fun RemoteScreen(
 
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
+    var useTrackpad by remember { mutableStateOf(false) }
     var volumePercent by remember { mutableFloatStateOf(44f) }
     var lastSentVolumePercent by remember { mutableIntStateOf(44) }
     var volumeSendJob by remember { mutableStateOf<Job?>(null) }
@@ -308,13 +313,14 @@ fun RemoteScreen(
                             fontSize = 19.sp
                         )
                         Text(
-                            text = "OnePlus Y1S",
+                            text = if (useTrackpad) "Trackpad" else "D-Pad",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = OpColors.VibrantPurple,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(OpColors.VibrantPurple.copy(alpha = 0.08f))
+                                .clickable { useTrackpad = !useTrackpad }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -330,14 +336,8 @@ fun RemoteScreen(
                             isMuted = isMuted,
                             modifier = Modifier.weight(1f),
                             onToggle = {
-                                val nextMuted = !isMuted
-                                if (irController.sendKey(RemoteKey.MUTE)) {
-                                    isMuted = nextMuted
-                                    lastActionLabel = if (isMuted) "Muted" else "Unmuted"
-                                    irPulseActive = true
-                                } else {
-                                    lastActionLabel = "IR unavailable"
-                                }
+                                isMuted = !isMuted
+                                transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
                             }
                         )
                         PowerOffPillButton(
@@ -365,16 +365,28 @@ fun RemoteScreen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Row 3: Compact D-Pad for Apps (Up/Down/Left/Right/OK + Back/Home)
-                    DpadNavigationCluster(
-                        onUp = { transmit(RemoteKey.DPAD_UP, "Up") },
-                        onDown = { transmit(RemoteKey.DPAD_DOWN, "Down") },
-                        onLeft = { transmit(RemoteKey.DPAD_LEFT, "Left") },
-                        onRight = { transmit(RemoteKey.DPAD_RIGHT, "Right") },
-                        onOk = { transmit(RemoteKey.DPAD_OK, "OK") },
-                        onBack = { transmit(RemoteKey.BACK, "Back") },
-                        onHome = { transmit(RemoteKey.HOME, "Home") }
-                    )
+                    // Row 3: D-Pad or Trackpad for Apps (Up/Down/Left/Right/OK + Back/Home)
+                    if (useTrackpad) {
+                        TrackpadNavigationCluster(
+                            onUp = { transmit(RemoteKey.DPAD_UP, "Swipe Up") },
+                            onDown = { transmit(RemoteKey.DPAD_DOWN, "Swipe Down") },
+                            onLeft = { transmit(RemoteKey.DPAD_LEFT, "Swipe Left") },
+                            onRight = { transmit(RemoteKey.DPAD_RIGHT, "Swipe Right") },
+                            onOk = { transmit(RemoteKey.DPAD_OK, "Tap OK") },
+                            onBack = { transmit(RemoteKey.BACK, "Back") },
+                            onHome = { transmit(RemoteKey.HOME, "Home") }
+                        )
+                    } else {
+                        DpadNavigationCluster(
+                            onUp = { transmit(RemoteKey.DPAD_UP, "Up") },
+                            onDown = { transmit(RemoteKey.DPAD_DOWN, "Down") },
+                            onLeft = { transmit(RemoteKey.DPAD_LEFT, "Left") },
+                            onRight = { transmit(RemoteKey.DPAD_RIGHT, "Right") },
+                            onOk = { transmit(RemoteKey.DPAD_OK, "OK") },
+                            onBack = { transmit(RemoteKey.BACK, "Back") },
+                            onHome = { transmit(RemoteKey.HOME, "Home") }
+                        )
+                    }
 
                     Spacer(modifier = Modifier.weight(1f))
                     Spacer(modifier = Modifier.height(78.dp))
@@ -996,6 +1008,111 @@ private fun DpadNavigationCluster(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = OpColors.VibrantPurple
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = onHome,
+            shape = CircleShape,
+            color = OpColors.InnerSurface,
+            modifier = Modifier.size(46.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = "Home",
+                    tint = OpColors.DeepInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackpadNavigationCluster(
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onOk: () -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit
+) {
+    var accX by remember { mutableFloatStateOf(0f) }
+    var accY by remember { mutableFloatStateOf(0f) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = CircleShape,
+            color = OpColors.InnerSurface,
+            modifier = Modifier.size(46.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = OpColors.DeepInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = OpColors.InnerSurface,
+            border = BorderStroke(1.dp, OpColors.SoftBorder),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .size(width = 166.dp, height = 144.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { onOk() })
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = {
+                            accX = 0f
+                            accY = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            accX += dragAmount.x
+                            accY += dragAmount.y
+                            val threshold = 48f
+                            if (kotlin.math.abs(accX) >= threshold) {
+                                if (accX > 0) onRight() else onLeft()
+                                accX = 0f
+                                accY = 0f
+                            } else if (kotlin.math.abs(accY) >= threshold) {
+                                if (accY > 0) onDown() else onUp()
+                                accX = 0f
+                                accY = 0f
+                            }
+                        }
+                    )
+                }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "TRACKPAD",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpColors.VibrantPurple,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Swipe • Tap OK",
+                        fontSize = 11.sp,
+                        color = OpColors.MutedSlate
                     )
                 }
             }
