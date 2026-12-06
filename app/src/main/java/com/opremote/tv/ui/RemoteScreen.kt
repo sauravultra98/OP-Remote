@@ -1,10 +1,16 @@
 package com.opremote.tv.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -21,64 +28,102 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.opremote.tv.BuildConfig
 import com.opremote.tv.ir.IrController
 import com.opremote.tv.ir.RemoteKey
-import com.opremote.tv.ir.TvProfile
-import com.opremote.tv.ui.components.FullKeyboardSheet
-import com.opremote.tv.ui.components.ProfileSettingsSheet
+import com.opremote.tv.ota.OtaUpdateInfo
+import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.components.VolumeRingCard
 import com.opremote.tv.ui.theme.OpColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun RemoteScreen(irController: IrController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var isTvOn by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
-    var isSleeping by remember { mutableStateOf(false) }
-    var volumePercent by remember { mutableIntStateOf(44) }
-    var activeProfile by remember { mutableStateOf(irController.activeProfile) }
     var lastActionLabel by remember { mutableStateOf("Ready") }
     var irPulseActive by remember { mutableStateOf(false) }
+    var showNativeKeyboard by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<OtaUpdateInfo?>(null) }
 
-    var showKeyboardSheet by remember { mutableStateOf(false) }
-    var showProfileSheet by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        scope.launch {
+            updateInfo = OtaUpdater.checkForUpdate(context)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                updateInfo = OtaUpdater.checkForUpdate(context)
+            }
+        } else {
+            updateInfo = OtaUpdater.checkForUpdate(context)
+        }
+    }
 
     LaunchedEffect(irPulseActive) {
         if (irPulseActive) {
@@ -87,8 +132,8 @@ fun RemoteScreen(irController: IrController) {
         }
     }
 
-    fun transmit(key: RemoteKey, label: String, profile: TvProfile = activeProfile) {
-        irController.sendKey(key, profile)
+    fun transmit(key: RemoteKey, label: String) {
+        irController.sendKey(key)
         lastActionLabel = label
         irPulseActive = true
     }
@@ -96,14 +141,10 @@ fun RemoteScreen(irController: IrController) {
     fun handleVolumeStep(delta: Int) {
         if (delta == 0) return
         if (isMuted) isMuted = false
-        val steps = kotlin.math.abs(delta).coerceAtMost(3)
         val key = if (delta > 0) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN
-        repeat(steps) {
-            irController.sendKey(key)
-            irController.triggerStepHaptic()
-        }
-        volumePercent = (volumePercent + delta * 4).coerceIn(0, 100)
-        lastActionLabel = "Volume $volumePercent%"
+        irController.sendKey(key)
+        irController.triggerStepHaptic()
+        lastActionLabel = if (delta > 0) "Volume +" else "Volume -"
         irPulseActive = true
     }
 
@@ -125,18 +166,20 @@ fun RemoteScreen(irController: IrController) {
             TopHeader(
                 hasIr = irController.hasIrBlaster,
                 irPulseActive = irPulseActive,
-                onOpenProfile = { showProfileSheet = true }
+                updateInfo = updateInfo,
+                onDownloadUpdate = { info ->
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+                    context.startActivity(intent)
+                }
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 2. Compact Hero Status Card (No weather)
+            // 2. Compact Hero Status Card
             HeroStatusCard(
                 isTvOn = isTvOn,
-                isSleeping = isSleeping,
                 lastAction = lastActionLabel,
-                profile = activeProfile,
-                onProfileClick = { showProfileSheet = true }
+                versionName = BuildConfig.VERSION_NAME
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -156,7 +199,6 @@ fun RemoteScreen(irController: IrController) {
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Section Header: "My Remote"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -174,52 +216,37 @@ fun RemoteScreen(irController: IrController) {
                             fontSize = 19.sp
                         )
                         Text(
-                            text = activeProfile.shortName,
+                            text = "OnePlus Y1S",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = OpColors.VibrantPurple,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(OpColors.VibrantPurple.copy(alpha = 0.08f))
-                                .clickable { showProfileSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Row 1: Mute/Unmute Pill + Sleep Toggle Pill
-                    Row(
+                    // Row 1: Full-width Mute / Unmute Pill
+                    MutePillButton(
+                        isMuted = isMuted,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MutePillButton(
-                            isMuted = isMuted,
-                            modifier = Modifier.weight(1f),
-                            onToggle = {
-                                isMuted = !isMuted
-                                transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
-                            }
-                        )
-                        SleepPillButton(
-                            isSleeping = isSleeping,
-                            modifier = Modifier.weight(1f),
-                            onToggle = {
-                                isSleeping = !isSleeping
-                                transmit(RemoteKey.SLEEP, if (isSleeping) "Sleep On" else "Wake Up")
-                            }
-                        )
-                    }
+                        onToggle = {
+                            isMuted = !isMuted
+                            transmit(RemoteKey.MUTE, if (isMuted) "Muted" else "Unmuted")
+                        }
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Row 2: Compact Volume Ring with Haptic Feedback
+                    // Row 2: Rotary Volume Ring + -/+ (No fake percentage)
                     VolumeRingCard(
-                        volumePercent = volumePercent,
                         isMuted = isMuted,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(142.dp),
+                            .height(140.dp),
                         onVolumeStep = { delta -> handleVolumeStep(delta) }
                     )
 
@@ -237,59 +264,154 @@ fun RemoteScreen(irController: IrController) {
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
-                    // Generous clearance above floating bottom bar so nothing overlaps
                     Spacer(modifier = Modifier.height(78.dp))
                 }
             }
         }
 
-        // 4. Floating Bottom Bar (IR Profile | Power On/Off | Full Keyboard)
+        // 4. Floating Bottom Bar (Power On/Off & Search+Native Keyboard)
         BottomFloatingBar(
             isTvOn = isTvOn,
-            onProfileClick = { showProfileSheet = true },
             onPowerClick = {
                 isTvOn = !isTvOn
-                if (!isTvOn) isSleeping = false
                 transmit(RemoteKey.POWER, if (isTvOn) "Power On" else "Power Off")
             },
-            onKeyboardClick = { showKeyboardSheet = true },
+            onKeyboardClick = {
+                // Jump straight to app search bar on TV, then open native Android keyboard
+                transmit(RemoteKey.SEARCH, "App Search")
+                showNativeKeyboard = true
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
-    if (showKeyboardSheet) {
-        FullKeyboardSheet(
-            onDismiss = { showKeyboardSheet = false },
-            onCharPressed = { ch ->
+    if (showNativeKeyboard) {
+        NativeKeyboardSearchSheet(
+            onDismiss = { showNativeKeyboard = false },
+            onCharTyped = { ch ->
                 irController.sendChar(ch)
                 lastActionLabel = "Typed '$ch'"
                 irPulseActive = true
             },
-            onSpecialKey = { key ->
-                transmit(key, key.name.replace("KEYBOARD_", ""))
+            onBackspace = {
+                transmit(RemoteKey.KEYBOARD_BACKSPACE, "Backspace")
             },
-            onSendText = { text ->
-                text.forEach { ch -> irController.sendChar(ch) }
-                lastActionLabel = "Sent text (${text.length})"
-                irPulseActive = true
+            onSearchSubmit = {
+                transmit(RemoteKey.KEYBOARD_ENTER, "Search")
+                showNativeKeyboard = false
             }
         )
     }
+}
 
-    if (showProfileSheet) {
-        ProfileSettingsSheet(
-            selectedProfile = activeProfile,
-            hasIrBlaster = irController.hasIrBlaster,
-            onSelectProfile = { profile ->
-                activeProfile = profile
-                irController.activeProfile = profile
-                lastActionLabel = profile.shortName
-            },
-            onTestPower = { profile ->
-                transmit(RemoteKey.POWER, "Test ${profile.shortName}", profile)
-            },
-            onDismiss = { showProfileSheet = false }
-        )
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NativeKeyboardSearchSheet(
+    onDismiss: () -> Unit,
+    onCharTyped: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    onSearchSubmit: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var textValue by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = OpColors.CardWhite,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "App Search & Type",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpColors.DeepInk
+                    )
+                    Text(
+                        text = "Opens TV app search bar • Type with Android keyboard",
+                        fontSize = 11.sp,
+                        color = OpColors.MutedSlate
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(OpColors.InnerSurface)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = OpColors.DeepInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = textValue,
+                onValueChange = { updated ->
+                    if (updated.length > textValue.length) {
+                        val added = updated.substring(textValue.length)
+                        added.forEach { ch -> onCharTyped(ch) }
+                    } else if (updated.length < textValue.length) {
+                        repeat(textValue.length - updated.length) { onBackspace() }
+                    }
+                    textValue = updated
+                },
+                placeholder = {
+                    Text("Search YouTube, MovieBox, apps...", color = OpColors.MutedSlate, fontSize = 14.sp)
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = OpColors.VibrantPurple
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = OpColors.InnerSurface,
+                    unfocusedContainerColor = OpColors.InnerSurface,
+                    focusedBorderColor = OpColors.VibrantPurple,
+                    unfocusedBorderColor = OpColors.SoftBorder,
+                    focusedTextColor = OpColors.DeepInk,
+                    unfocusedTextColor = OpColors.DeepInk
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
     }
 }
 
@@ -297,7 +419,8 @@ fun RemoteScreen(irController: IrController) {
 private fun TopHeader(
     hasIr: Boolean,
     irPulseActive: Boolean,
-    onOpenProfile: () -> Unit
+    updateInfo: OtaUpdateInfo?,
+    onDownloadUpdate: (OtaUpdateInfo) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -358,24 +481,31 @@ private fun TopHeader(
             }
         }
 
-        Surface(
-            onClick = onOpenProfile,
-            shape = CircleShape,
-            color = OpColors.CardWhite,
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(OpColors.WarmAmber, OpColors.WarmOrange)
-                            )
-                        )
-                )
+        if (updateInfo != null) {
+            Surface(
+                onClick = { onDownloadUpdate(updateInfo) },
+                shape = RoundedCornerShape(16.dp),
+                color = OpColors.BrightGreen,
+                shadowElevation = 4.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = "Update Available",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = updateInfo.versionTag,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
         }
     }
@@ -384,10 +514,8 @@ private fun TopHeader(
 @Composable
 private fun HeroStatusCard(
     isTvOn: Boolean,
-    isSleeping: Boolean,
     lastAction: String,
-    profile: TvProfile,
-    onProfileClick: () -> Unit
+    versionName: String
 ) {
     Box(
         modifier = Modifier
@@ -414,17 +542,17 @@ private fun HeroStatusCard(
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    colors = when {
-                                        !isTvOn -> listOf(Color(0xFFD5DCE8), Color(0xFFEEF2F8))
-                                        isSleeping -> listOf(OpColors.VibrantPurpleSoft, Color(0xFFE9DEFF))
-                                        else -> listOf(OpColors.WarmAmber, OpColors.WarmOrange)
+                                    colors = if (isTvOn) {
+                                        listOf(OpColors.WarmAmber, OpColors.WarmOrange)
+                                    } else {
+                                        listOf(Color(0xFFD5DCE8), Color(0xFFEEF2F8))
                                     }
                                 )
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isSleeping) Icons.Rounded.Bedtime else Icons.Rounded.Tv,
+                            imageVector = Icons.Rounded.Tv,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
@@ -433,11 +561,7 @@ private fun HeroStatusCard(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = when {
-                                !isTvOn -> "Standby"
-                                isSleeping -> "Sleep"
-                                else -> "Active"
-                            },
+                            text = if (isTvOn) "Active" else "Standby",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = OpColors.DeepInk
@@ -451,7 +575,6 @@ private fun HeroStatusCard(
                 }
 
                 Surface(
-                    onClick = onProfileClick,
                     shape = RoundedCornerShape(14.dp),
                     color = OpColors.InnerSurface
                 ) {
@@ -460,13 +583,13 @@ private fun HeroStatusCard(
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
-                            text = profile.shortName,
+                            text = "0x40BF",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = OpColors.DeepInk
                         )
                         Text(
-                            text = "NEC • 38kHz",
+                            text = "v$versionName",
                             fontSize = 10.sp,
                             color = OpColors.MutedSlate
                         )
@@ -499,9 +622,9 @@ private fun MutePillButton(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start
+            horizontalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
@@ -522,91 +645,12 @@ private fun MutePillButton(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = if (isMuted) "Unmute" else "Mute",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = if (isMuted) "Audio Off" else "Audio On",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 10.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SleepPillButton(
-    isSleeping: Boolean,
-    modifier: Modifier = Modifier,
-    onToggle: () -> Unit
-) {
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(20.dp),
-        color = OpColors.CardWhite,
-        border = BorderStroke(1.dp, OpColors.SoftBorder),
-        shadowElevation = 3.dp,
-        modifier = modifier.height(54.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(OpColors.WarmAmber.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bedtime,
-                        contentDescription = "Sleep",
-                        tint = OpColors.WarmAmber,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "Sleep",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OpColors.DeepInk
-                    )
-                    Text(
-                        text = if (isSleeping) "Active" else "Standby",
-                        fontSize = 10.sp,
-                        color = OpColors.MutedSlate
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(34.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isSleeping) OpColors.WarmAmber else Color(0xFFD9E1EE))
-                    .padding(2.dp),
-                contentAlignment = if (isSleeping) Alignment.CenterEnd else Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
-            }
+            Text(
+                text = if (isMuted) "Unmute TV" else "Mute TV",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
         }
     }
 }
@@ -742,7 +786,6 @@ private fun DpadNavigationCluster(
 @Composable
 private fun BottomFloatingBar(
     isTvOn: Boolean,
-    onProfileClick: () -> Unit,
     onPowerClick: () -> Unit,
     onKeyboardClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -750,7 +793,7 @@ private fun BottomFloatingBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 36.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -766,27 +809,32 @@ private fun BottomFloatingBar(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onProfileClick) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "TV IR Profile",
-                        tint = OpColors.MutedSlate,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(64.dp))
-
-                IconButton(onClick = onKeyboardClick) {
-                    Icon(
-                        imageVector = Icons.Rounded.Keyboard,
-                        contentDescription = "Full Keyboard",
-                        tint = OpColors.VibrantPurple,
-                        modifier = Modifier.size(26.dp)
-                    )
+                Surface(
+                    onClick = onKeyboardClick,
+                    shape = RoundedCornerShape(16.dp),
+                    color = OpColors.VibrantPurple.copy(alpha = 0.1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Keyboard,
+                            contentDescription = "Search & Native Keyboard",
+                            tint = OpColors.VibrantPurple,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Search",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OpColors.VibrantPurple
+                        )
+                    }
                 }
             }
         }
@@ -801,7 +849,8 @@ private fun BottomFloatingBar(
                 color = if (isTvOn) OpColors.WarmAmber else OpColors.CoralRed
             ),
             modifier = Modifier
-                .offset(y = (-8).dp)
+                .align(Alignment.CenterStart)
+                .offset(x = 18.dp, y = (-8).dp)
                 .size(60.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {

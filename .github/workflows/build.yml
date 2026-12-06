@@ -31,26 +31,21 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk OP-Remote-v1.0.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk OP-Remote-v1.0.${{ github.run_number }}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OP-Remote-APK
-          path: OP-Remote-v1.0.0.apk
+          path: OP-Remote-v1.0.${{ github.run_number }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-${{ github.run_number }}
-          name: OP Remote v1.0.0 (Build ${{ github.run_number }})
+          tag_name: v1.0.${{ github.run_number }}
+          name: OP Remote v1.0.${{ github.run_number }}
           body: |
-            Clean, modern OnePlus TV IR Remote Control APK.
-            - Power On/Off & Sleep Mode
-            - Mute / Unmute & Volume/Channel Controls
-            - Circular D-Pad Navigation
-            - Full On-Screen QWERTY Keyboard
-            - Numpad, Media, Input & Color Keys in More Controls
-          files: OP-Remote-v1.0.0.apk
+            OnePlus Y1S TV IR Remote Control APK (Build ${{ github.run_number }}).
+          files: OP-Remote-v1.0.${{ github.run_number }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
