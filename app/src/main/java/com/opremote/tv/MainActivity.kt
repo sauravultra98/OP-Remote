@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +31,14 @@ class MainActivity : ComponentActivity() {
         val wifiManager = AndroidTvRemoteManager(applicationContext)
         val themePrefs = getSharedPreferences("op_remote_theme", Context.MODE_PRIVATE)
         setContent {
-            var isDarkTheme by remember {
-                mutableStateOf(themePrefs.getBoolean("dark_theme", false))
+            val systemDark = isSystemInDarkTheme()
+            var themeMode by remember {
+                mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system")
+            }
+            val isDarkTheme = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
             }
             OPRemoteTheme(darkTheme = isDarkTheme) {
                 RemoteScreen(
@@ -39,8 +46,9 @@ class MainActivity : ComponentActivity() {
                     wifiManager = wifiManager,
                     isDarkTheme = isDarkTheme,
                     onToggleTheme = {
-                        isDarkTheme = !isDarkTheme
-                        themePrefs.edit().putBoolean("dark_theme", isDarkTheme).apply()
+                        val next = if (isDarkTheme) "light" else "dark"
+                        themeMode = next
+                        themePrefs.edit().putString("theme_mode", next).apply()
                     }
                 )
             }

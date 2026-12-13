@@ -334,6 +334,7 @@ fun RemoteScreen(
             Surface(
                 shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
                 color = OpColors.CardWhite,
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -821,6 +822,7 @@ private fun HeroStatusCard(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = OpColors.CardWhite,
+            border = BorderStroke(1.dp, OpColors.SoftBorder),
             shadowElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1221,7 +1223,7 @@ private fun TrackpadNavigationCluster(
                         text = "TRACKPAD",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = OpColors.VibrantPurple,
+                        color = OpColors.CrimsonAccent,
                         letterSpacing = 1.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))

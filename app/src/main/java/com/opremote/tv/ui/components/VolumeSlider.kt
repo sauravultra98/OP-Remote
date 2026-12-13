@@ -1,5 +1,6 @@
 package com.opremote.tv.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ fun VolumeSliderCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = OpColors.InnerSurface,
+        border = BorderStroke(1.dp, OpColors.SoftBorder),
         modifier = modifier
     ) {
         Column(
@@ -60,7 +63,7 @@ fun VolumeSliderCard(
                     text = "${safeVolume.roundToInt()} / 100",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = OpColors.VibrantPurple
+                    color = OpColors.CrimsonAccent
                 )
             }
             Slider(
@@ -69,6 +72,11 @@ fun VolumeSliderCard(
                 onValueChangeFinished = onVolumeChangeFinished,
                 valueRange = 1f..100f,
                 steps = 0,
+                colors = SliderDefaults.colors(
+                    thumbColor = OpColors.CrimsonAccent,
+                    activeTrackColor = OpColors.CrimsonAccent,
+                    inactiveTrackColor = OpColors.SoftBorder
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -80,6 +88,7 @@ fun VolumeSliderCard(
                     onClick = { onVolumeStep(-1) },
                     shape = CircleShape,
                     color = OpColors.CardWhite,
+                    border = BorderStroke(1.dp, OpColors.SoftBorder),
                     shadowElevation = 2.dp,
                     modifier = Modifier.size(34.dp)
                 ) {
@@ -92,6 +101,7 @@ fun VolumeSliderCard(
                     onClick = { onVolumeStep(1) },
                     shape = CircleShape,
                     color = OpColors.CardWhite,
+                    border = BorderStroke(1.dp, OpColors.SoftBorder),
                     shadowElevation = 2.dp,
                     modifier = Modifier.size(34.dp)
                 ) {
