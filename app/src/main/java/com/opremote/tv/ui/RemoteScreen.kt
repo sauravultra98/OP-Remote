@@ -672,12 +672,16 @@ private fun TopHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
             Surface(
                 shape = CircleShape,
                 color = OpColors.CardWhite,
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
                 shadowElevation = 4.dp,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1029,105 +1033,98 @@ private fun DpadNavigationCluster(
     onHome: () -> Unit,
     onToggleMode: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
-            onClick = onBack,
-            shape = CircleShape,
-            color = OpColors.InnerSurface,
-            modifier = Modifier.size(46.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
         Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(144.dp)
-                    .shadow(4.dp, CircleShape, ambientColor = Color(0x18000000))
-                    .clip(CircleShape)
-                    .background(OpColors.InnerSurface),
-                contentAlignment = Alignment.Center
-            ) {
-            IconButton(
-                onClick = onUp,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = "Up",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            IconButton(
-                onClick = onDown,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Down",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            IconButton(
-                onClick = onLeft,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Left",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            IconButton(
-                onClick = onRight,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Right",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
             Surface(
-                onClick = onOk,
                 shape = CircleShape,
-                color = OpColors.CardWhite,
+                color = OpColors.InnerSurface,
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
                 shadowElevation = 4.dp,
-                modifier = Modifier.size(56.dp)
+                modifier = Modifier.size(192.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "OK",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OpColors.VibrantPurple
-                    )
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = onUp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                            .size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Up",
+                            tint = OpColors.DeepInk,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDown,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 6.dp)
+                            .size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Down",
+                            tint = OpColors.DeepInk,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onLeft,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 6.dp)
+                            .size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Left",
+                            tint = OpColors.DeepInk,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onRight,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 6.dp)
+                            .size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Right",
+                            tint = OpColors.DeepInk,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    Surface(
+                        onClick = onOk,
+                        shape = CircleShape,
+                        color = OpColors.CardWhite,
+                        border = BorderStroke(1.dp, OpColors.SoftBorder),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "OK",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (OpColors.IsGlass) OpColors.CrimsonAccent else OpColors.VibrantPurple
+                            )
+                        }
+                    }
                 }
-            }
             }
 
             Surface(
@@ -1138,8 +1135,8 @@ private fun DpadNavigationCluster(
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 8.dp, y = (-4).dp)
-                    .size(30.dp)
+                    .offset(x = 12.dp, y = (-4).dp)
+                    .size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1152,18 +1149,75 @@ private fun DpadNavigationCluster(
             }
         }
 
+        BackHomeRow(onBack = onBack, onHome = onHome)
+    }
+}
+
+@Composable
+private fun BackHomeRow(
+    onBack: () -> Unit,
+    onHome: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = RoundedCornerShape(18.dp),
+            color = OpColors.InnerSurface,
+            border = BorderStroke(1.dp, OpColors.SoftBorder),
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = OpColors.DeepInk,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Back",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.DeepInk
+                )
+            }
+        }
+
         Surface(
             onClick = onHome,
-            shape = CircleShape,
+            shape = RoundedCornerShape(18.dp),
             color = OpColors.InnerSurface,
-            modifier = Modifier.size(46.dp)
+            border = BorderStroke(1.dp, OpColors.SoftBorder),
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Home,
                     contentDescription = "Home",
                     tint = OpColors.DeepInk,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Home",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.DeepInk
                 )
             }
         }
@@ -1184,36 +1238,19 @@ private fun TrackpadNavigationCluster(
     var accX by remember { mutableFloatStateOf(0f) }
     var accY by remember { mutableFloatStateOf(0f) }
 
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
-            onClick = onBack,
-            shape = CircleShape,
-            color = OpColors.InnerSurface,
-            modifier = Modifier.size(42.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = OpColors.InnerSurface,
             border = BorderStroke(1.dp, OpColors.SoftBorder),
             shadowElevation = 4.dp,
             modifier = Modifier
-                .weight(1f)
-                .height(172.dp)
-                .padding(horizontal = 10.dp)
+                .fillMaxWidth()
+                .height(196.dp)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { onOk() })
                 }
@@ -1227,7 +1264,7 @@ private fun TrackpadNavigationCluster(
                             change.consume()
                             accX += dragAmount.x
                             accY += dragAmount.y
-                            val threshold = 48f
+                            val threshold = 115f
                             if (kotlin.math.abs(accX) >= threshold) {
                                 if (accX > 0) onRight() else onLeft()
                                 accX = 0f
@@ -1248,10 +1285,10 @@ private fun TrackpadNavigationCluster(
                 ) {
                     Text(
                         text = "TRACKPAD",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = OpColors.CrimsonAccent,
-                        letterSpacing = 1.sp
+                        letterSpacing = 1.2.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -1270,7 +1307,7 @@ private fun TrackpadNavigationCluster(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .size(28.dp)
+                        .size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1284,21 +1321,7 @@ private fun TrackpadNavigationCluster(
             }
         }
 
-        Surface(
-            onClick = onHome,
-            shape = CircleShape,
-            color = OpColors.InnerSurface,
-            modifier = Modifier.size(46.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Home,
-                    contentDescription = "Home",
-                    tint = OpColors.DeepInk,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        BackHomeRow(onBack = onBack, onHome = onHome)
     }
 }
 
