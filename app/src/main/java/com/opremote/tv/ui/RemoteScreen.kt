@@ -115,7 +115,11 @@ fun RemoteScreen(
     irController: IrController,
     wifiManager: AndroidTvRemoteManager,
     isDarkTheme: Boolean = false,
-    onToggleTheme: () -> Unit = {}
+    themeMode: String = "system",
+    useGlass: Boolean = true,
+    onToggleTheme: () -> Unit = {},
+    onThemeModeChange: (String) -> Unit = {},
+    onUseGlassChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,6 +141,7 @@ fun RemoteScreen(
     var showNativeKeyboard by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showWifiPairSheet by remember { mutableStateOf(false) }
+    var showAppSettingsSheet by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<OtaUpdateInfo?>(null) }
 
     LaunchedEffect(tvVolumeLevel, tvVolumeMax, tvMuted) {
@@ -316,6 +321,7 @@ fun RemoteScreen(
                     showAboutSheet = true
                 },
                 onOpenWifiPair = { showWifiPairSheet = true },
+                onOpenAppSettings = { showAppSettingsSheet = true },
                 onOpenAbout = { showAboutSheet = true }
             )
 
@@ -498,6 +504,16 @@ fun RemoteScreen(
             onDismiss = { showAboutSheet = false }
         )
     }
+
+    if (showAppSettingsSheet) {
+        AppSettingsSheet(
+            themeMode = themeMode,
+            useGlass = useGlass,
+            onThemeModeChange = onThemeModeChange,
+            onUseGlassChange = onUseGlassChange,
+            onDismiss = { showAppSettingsSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -646,6 +662,7 @@ private fun TopHeader(
     onToggleTheme: () -> Unit,
     onDownloadUpdate: (OtaUpdateInfo) -> Unit,
     onOpenWifiPair: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     Row(
@@ -789,6 +806,24 @@ private fun TopHeader(
             }
 
             Surface(
+                onClick = onOpenAppSettings,
+                shape = CircleShape,
+                color = OpColors.CardWhite,
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "App Settings",
+                        tint = OpColors.DeepInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Surface(
                 onClick = onOpenAbout,
                 shape = CircleShape,
                 color = OpColors.CardWhite,
@@ -899,18 +934,21 @@ private fun MutePillButton(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit
 ) {
-    val pillColor by animateColorAsState(
-        targetValue = if (isMuted) OpColors.CoralRed else OpColors.BrightGreen,
+    val accent = if (isMuted) OpColors.CoralRed else OpColors.BrightGreen
+    val bgColor by animateColorAsState(
+        targetValue = if (OpColors.IsGlass) accent.copy(alpha = 0.20f) else accent,
         animationSpec = tween(220),
         label = "mutePillColor"
     )
+    val contentColor = if (OpColors.IsGlass) accent else Color.White
 
     Surface(
         onClick = onToggle,
-        shape = RoundedCornerShape(20.dp),
-        color = pillColor,
-        shadowElevation = 3.dp,
-        modifier = modifier.height(54.dp)
+        shape = RoundedCornerShape(22.dp),
+        color = bgColor,
+        border = if (OpColors.IsGlass) BorderStroke(1.dp, accent.copy(alpha = 0.55f)) else null,
+        shadowElevation = if (OpColors.IsGlass) 0.dp else 3.dp,
+        modifier = modifier.height(50.dp)
     ) {
         Row(
             modifier = Modifier
@@ -919,30 +957,22 @@ private fun MutePillButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.25f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isMuted) {
-                        Icons.AutoMirrored.Rounded.VolumeOff
-                    } else {
-                        Icons.AutoMirrored.Rounded.VolumeUp
-                    },
-                    contentDescription = if (isMuted) "Unmute" else "Mute",
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
+            Icon(
+                imageVector = if (isMuted) {
+                    Icons.AutoMirrored.Rounded.VolumeOff
+                } else {
+                    Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                contentDescription = if (isMuted) "Unmute" else "Mute",
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (isMuted) "Unmute TV" else "Mute TV",
-                color = Color.White,
+                color = contentColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 14.sp
             )
         }
     }
@@ -953,13 +983,16 @@ private fun PowerOffPillButton(
     modifier: Modifier = Modifier,
     onPowerOff: () -> Unit
 ) {
+    val bgColor = if (OpColors.IsGlass) OpColors.CoralRed.copy(alpha = 0.16f) else OpColors.CardWhite
+    val contentColor = if (OpColors.IsGlass) OpColors.CoralRed else OpColors.DeepInk
+
     Surface(
         onClick = onPowerOff,
-        shape = RoundedCornerShape(20.dp),
-        color = OpColors.CardWhite,
-        border = BorderStroke(1.dp, OpColors.CoralRed.copy(alpha = 0.35f)),
-        shadowElevation = 3.dp,
-        modifier = modifier.height(54.dp)
+        shape = RoundedCornerShape(22.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, OpColors.CoralRed.copy(alpha = if (OpColors.IsGlass) 0.55f else 0.35f)),
+        shadowElevation = if (OpColors.IsGlass) 0.dp else 3.dp,
+        modifier = modifier.height(50.dp)
     ) {
         Row(
             modifier = Modifier
@@ -968,24 +1001,16 @@ private fun PowerOffPillButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(OpColors.CoralRed.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = "Power Off TV",
-                    tint = OpColors.CoralRed,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.PowerSettingsNew,
+                contentDescription = "Power Off TV",
+                tint = OpColors.CoralRed,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Power Off",
-                color = OpColors.DeepInk,
+                color = contentColor,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
             )
@@ -1109,16 +1134,18 @@ private fun DpadNavigationCluster(
                 onClick = onToggleMode,
                 shape = CircleShape,
                 color = OpColors.CardWhite,
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-4).dp)
                     .size(30.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.TouchApp,
                         contentDescription = "Switch to Trackpad",
-                        tint = OpColors.VibrantPurple,
+                        tint = OpColors.CrimsonAccent,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1238,17 +1265,18 @@ private fun TrackpadNavigationCluster(
                     onClick = onToggleMode,
                     shape = CircleShape,
                     color = OpColors.CardWhite,
+                    border = BorderStroke(1.dp, OpColors.SoftBorder),
                     shadowElevation = 3.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(10.dp)
                         .size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.ControlCamera,
                             contentDescription = "Switch to D-Pad",
-                            tint = OpColors.VibrantPurple,
+                            tint = OpColors.CrimsonAccent,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1331,10 +1359,12 @@ private fun BottomFloatingBar(
 
                 Spacer(modifier = Modifier.width(64.dp))
 
+                val searchAccent = if (OpColors.IsGlass) OpColors.CrimsonAccent else OpColors.VibrantPurple
                 Surface(
                     onClick = onKeyboardClick,
                     shape = RoundedCornerShape(16.dp),
-                    color = OpColors.VibrantPurple.copy(alpha = 0.1f)
+                    color = searchAccent.copy(alpha = 0.12f),
+                    border = if (OpColors.IsGlass) BorderStroke(1.dp, searchAccent.copy(alpha = 0.35f)) else null
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1343,7 +1373,7 @@ private fun BottomFloatingBar(
                         Icon(
                             imageVector = Icons.Rounded.Keyboard,
                             contentDescription = "Search & Native Keyboard",
-                            tint = OpColors.VibrantPurple,
+                            tint = searchAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1351,7 +1381,7 @@ private fun BottomFloatingBar(
                             text = "Search",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = OpColors.VibrantPurple
+                            color = searchAccent
                         )
                     }
                 }
@@ -1378,6 +1408,131 @@ private fun BottomFloatingBar(
                     tint = if (isTvOn) OpColors.WarmAmber else OpColors.CoralRed,
                     modifier = Modifier.size(26.dp)
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppSettingsSheet(
+    themeMode: String,
+    useGlass: Boolean,
+    onThemeModeChange: (String) -> Unit,
+    onUseGlassChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = OpColors.CardWhite,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "App Settings",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = OpColors.DeepInk
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = OpColors.DeepInk
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Theme Mode",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.MutedSlate
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (key, label) ->
+                        val selected = themeMode == key
+                        Surface(
+                            onClick = { onThemeModeChange(key) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) OpColors.CrimsonAccent.copy(alpha = 0.18f) else OpColors.InnerSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) OpColors.CrimsonAccent else OpColors.SoftBorder
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) OpColors.CrimsonAccent else OpColors.DeepInk
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Appearance Style",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.MutedSlate
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(true to "Glass", false to "Classic").forEach { (glassOpt, label) ->
+                        val selected = useGlass == glassOpt
+                        Surface(
+                            onClick = { onUseGlassChange(glassOpt) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) OpColors.CrimsonAccent.copy(alpha = 0.18f) else OpColors.InnerSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) OpColors.CrimsonAccent else OpColors.SoftBorder
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) OpColors.CrimsonAccent else OpColors.DeepInk
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

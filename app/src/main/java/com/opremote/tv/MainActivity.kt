@@ -35,20 +35,33 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember {
                 mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system")
             }
+            var useGlass by remember {
+                mutableStateOf(themePrefs.getBoolean("use_glass", true))
+            }
             val isDarkTheme = when (themeMode) {
                 "dark" -> true
                 "light" -> false
                 else -> systemDark
             }
-            OPRemoteTheme(darkTheme = isDarkTheme) {
+            OPRemoteTheme(darkTheme = isDarkTheme, useGlass = useGlass) {
                 RemoteScreen(
                     irController = irController,
                     wifiManager = wifiManager,
                     isDarkTheme = isDarkTheme,
+                    themeMode = themeMode,
+                    useGlass = useGlass,
                     onToggleTheme = {
                         val next = if (isDarkTheme) "light" else "dark"
                         themeMode = next
                         themePrefs.edit().putString("theme_mode", next).apply()
+                    },
+                    onThemeModeChange = { mode ->
+                        themeMode = mode
+                        themePrefs.edit().putString("theme_mode", mode).apply()
+                    },
+                    onUseGlassChange = { glass ->
+                        useGlass = glass
+                        themePrefs.edit().putBoolean("use_glass", glass).apply()
                     }
                 )
             }

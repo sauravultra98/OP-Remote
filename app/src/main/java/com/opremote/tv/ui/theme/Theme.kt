@@ -11,11 +11,12 @@ import androidx.compose.ui.graphics.Color
 
 object OpColors {
     var IsDark by mutableStateOf(false)
+    var IsGlass by mutableStateOf(true)
     var SkyTop by mutableStateOf(Color(0xFFEDF2FA))
     var SkyMid by mutableStateOf(Color(0xFFF4F6FC))
     var ScreenBottom by mutableStateOf(Color(0xFFF2EDF7))
-    var CardWhite by mutableStateOf(Color(0xD9FFFFFF))
-    var InnerSurface by mutableStateOf(Color(0xB8F3F6FB))
+    var CardWhite by mutableStateOf(Color(0xCCFFFFFF))
+    var InnerSurface by mutableStateOf(Color(0xA6F3F6FB))
     var DeepInk by mutableStateOf(Color(0xFF1A202C))
     var MutedSlate by mutableStateOf(Color(0xFF6E7B91))
     var SoftBorder by mutableStateOf(Color(0x99D8E2F0))
@@ -28,26 +29,27 @@ object OpColors {
     val WarmOrange = Color(0xFFFF7A2F)
     val CoralRed = Color(0xFFEF4444)
 
-    fun applyTheme(dark: Boolean) {
+    fun applyTheme(dark: Boolean, glass: Boolean = true) {
         IsDark = dark
+        IsGlass = glass
         if (dark) {
             SkyTop = Color(0xFF0D131D)
             SkyMid = Color(0xFF131B28)
-            ScreenBottom = Color(0xFF1B1422)
-            CardWhite = Color(0xB3192231)
-            InnerSurface = Color(0x99232E40)
+            ScreenBottom = if (glass) Color(0xFF1B1422) else Color(0xFF0B0E15)
+            CardWhite = if (glass) Color(0x99192231) else Color(0xFF1B2333)
+            InnerSurface = if (glass) Color(0x80232E40) else Color(0xFF242E42)
             DeepInk = Color(0xFFF1F5F9)
             MutedSlate = Color(0xFF94A3B8)
-            SoftBorder = Color(0x2EFFFFFF)
+            SoftBorder = if (glass) Color(0x33FFFFFF) else Color(0xFF2F3B52)
         } else {
-            SkyTop = Color(0xFFEDF2FA)
-            SkyMid = Color(0xFFF4F6FC)
-            ScreenBottom = Color(0xFFF2EDF7)
-            CardWhite = Color(0xD9FFFFFF)
-            InnerSurface = Color(0xB8F3F6FB)
+            SkyTop = if (glass) Color(0xFFEDF2FA) else Color(0xFFE8EFF8)
+            SkyMid = if (glass) Color(0xFFF4F6FC) else Color(0xFFF3F6FC)
+            ScreenBottom = if (glass) Color(0xFFF2EDF7) else Color(0xFFFFFFFF)
+            CardWhite = if (glass) Color(0xCCFFFFFF) else Color(0xFFFFFFFF)
+            InnerSurface = if (glass) Color(0xA6F3F6FB) else Color(0xFFF3F6FB)
             DeepInk = Color(0xFF1A202C)
             MutedSlate = Color(0xFF6E7B91)
-            SoftBorder = Color(0x99D8E2F0)
+            SoftBorder = if (glass) Color(0x99D8E2F0) else Color(0xFFE9EEF6)
         }
     }
 }
@@ -57,7 +59,7 @@ private val LightColorScheme = lightColorScheme(
     secondary = OpColors.BrightGreen,
     tertiary = OpColors.WarmAmber,
     background = Color(0xFFEDF2FA),
-    surface = Color(0xD9FFFFFF),
+    surface = Color(0xCCFFFFFF),
     onPrimary = Color.White,
     onSecondary = Color.White,
     onBackground = Color(0xFF1A202C),
@@ -69,7 +71,7 @@ private val DarkColorScheme = darkColorScheme(
     secondary = OpColors.BrightGreen,
     tertiary = OpColors.WarmAmber,
     background = Color(0xFF0D131D),
-    surface = Color(0xB3192231),
+    surface = Color(0x99192231),
     onPrimary = Color.White,
     onSecondary = Color.White,
     onBackground = Color(0xFFF1F5F9),
@@ -79,9 +81,10 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun OPRemoteTheme(
     darkTheme: Boolean = false,
+    useGlass: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    OpColors.applyTheme(darkTheme)
+    OpColors.applyTheme(darkTheme, useGlass)
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         content = content
