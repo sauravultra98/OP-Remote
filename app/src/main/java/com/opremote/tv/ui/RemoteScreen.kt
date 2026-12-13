@@ -330,8 +330,10 @@ fun RemoteScreen(
             // 2. Compact Hero Status Card
             HeroStatusCard(
                 isTvOn = isTvOn,
+                wifiConnected = wifiState == WifiConnectionState.CONNECTED,
                 lastAction = lastActionLabel,
-                versionName = BuildConfig.VERSION_NAME
+                versionName = BuildConfig.VERSION_NAME,
+                onOpenWifiPair = { showWifiPairSheet = true }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -412,7 +414,7 @@ fun RemoteScreen(
                         isMuted = isMuted,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(140.dp),
+                            .height(124.dp),
                         onVolumeStep = { delta -> handleVolumeStep(delta) },
                         onVolumeChange = { value -> volumePercent = value.coerceIn(1f, 100f) },
                         onVolumeChangeFinished = { commitSliderVolume() }
@@ -767,44 +769,19 @@ private fun TopHeader(
             }
 
             Surface(
-                onClick = onOpenWifiPair,
-                shape = RoundedCornerShape(16.dp),
-                color = if (wifiConnected) OpColors.BrightGreen else OpColors.VibrantPurple,
-                shadowElevation = 4.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Wifi,
-                        contentDescription = "Wi-Fi TV Pairing",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (wifiConnected) "Wi-Fi" else "Pair",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-
-            Surface(
                 onClick = onToggleTheme,
                 shape = CircleShape,
                 color = OpColors.CardWhite,
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(36.dp)
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = if (isDarkTheme) "Light Theme" else "Dark Theme",
                         tint = if (isDarkTheme) OpColors.WarmAmber else OpColors.DeepInk,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -814,15 +791,15 @@ private fun TopHeader(
                 shape = CircleShape,
                 color = OpColors.CardWhite,
                 border = BorderStroke(1.dp, OpColors.SoftBorder),
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(36.dp)
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = "App Settings",
                         tint = OpColors.DeepInk,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -831,8 +808,9 @@ private fun TopHeader(
                 onClick = onOpenAbout,
                 shape = CircleShape,
                 color = OpColors.CardWhite,
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(36.dp)
+                border = BorderStroke(1.dp, OpColors.SoftBorder),
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -850,8 +828,10 @@ private fun TopHeader(
 @Composable
 private fun HeroStatusCard(
     isTvOn: Boolean,
+    wifiConnected: Boolean,
     lastAction: String,
-    versionName: String
+    versionName: String,
+    onOpenWifiPair: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -859,16 +839,16 @@ private fun HeroStatusCard(
             .padding(horizontal = 20.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             color = OpColors.CardWhite,
             border = BorderStroke(1.dp, OpColors.SoftBorder),
-            shadowElevation = 4.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -878,7 +858,7 @@ private fun HeroStatusCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
@@ -895,16 +875,17 @@ private fun HeroStatusCard(
                             imageVector = Icons.Rounded.Tv,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
                             text = if (isTvOn) "Active" else "Standby",
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OpColors.DeepInk
+                            color = OpColors.DeepInk,
+                            maxLines = 1
                         )
                         Text(
                             text = "Last: $lastAction",
@@ -915,17 +896,47 @@ private fun HeroStatusCard(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = OpColors.InnerSurface
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "0x40BF • v$versionName",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = OpColors.MutedSlate,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = OpColors.InnerSurface
+                    ) {
+                        Text(
+                            text = "v$versionName",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OpColors.MutedSlate,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Surface(
+                        onClick = onOpenWifiPair,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (wifiConnected) OpColors.BrightGreen else OpColors.VibrantPurple
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Wifi,
+                                contentDescription = "Wi-Fi TV Pairing",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (wifiConnected) "Wi-Fi" else "Pair",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1043,8 +1054,8 @@ private fun DpadNavigationCluster(
                 shape = CircleShape,
                 color = OpColors.InnerSurface,
                 border = BorderStroke(1.dp, OpColors.SoftBorder),
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(192.dp)
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(176.dp)
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -1054,56 +1065,56 @@ private fun DpadNavigationCluster(
                         onClick = onUp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 6.dp)
-                            .size(48.dp)
+                            .padding(top = 4.dp)
+                            .size(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
                             contentDescription = "Up",
                             tint = OpColors.DeepInk,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                     IconButton(
                         onClick = onDown,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 6.dp)
-                            .size(48.dp)
+                            .padding(bottom = 4.dp)
+                            .size(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Down",
                             tint = OpColors.DeepInk,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                     IconButton(
                         onClick = onLeft,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = 6.dp)
-                            .size(48.dp)
+                            .padding(start = 4.dp)
+                            .size(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = "Left",
                             tint = OpColors.DeepInk,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                     IconButton(
                         onClick = onRight,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(end = 6.dp)
-                            .size(48.dp)
+                            .padding(end = 4.dp)
+                            .size(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = "Right",
                             tint = OpColors.DeepInk,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
 
@@ -1112,13 +1123,13 @@ private fun DpadNavigationCluster(
                         shape = CircleShape,
                         color = OpColors.CardWhite,
                         border = BorderStroke(1.dp, OpColors.SoftBorder),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.size(72.dp)
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.size(64.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = "OK",
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (OpColors.IsGlass) OpColors.CrimsonAccent else OpColors.VibrantPurple
                             )
@@ -1132,10 +1143,10 @@ private fun DpadNavigationCluster(
                 shape = CircleShape,
                 color = OpColors.CardWhite,
                 border = BorderStroke(1.dp, OpColors.SoftBorder),
-                shadowElevation = 4.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 12.dp, y = (-4).dp)
+                    .offset(x = 10.dp, y = (-2).dp)
                     .size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
