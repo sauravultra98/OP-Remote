@@ -4,9 +4,9 @@ A clean, modern Android TV remote control app built with Jetpack Compose & Mater
 
 ## Screenshots
 
-| Home Remote (Light) | Dark Mode & Trackpad | Search & Type | Home Screen Widget |
+| Home Remote (Light Glass) | Home Remote (Dark Glass) | App Settings (Theme & Style) | About, OTA & Logs |
 | :---: | :---: | :---: | :---: |
-| ![Home Remote](screenshots/01_home_remote.jpg) | ![Dark Mode & Trackpad](screenshots/02_dark_trackpad.jpg) | ![Search & Type](screenshots/03_search_type.jpg) | ![Home Screen Widget](screenshots/04_home_widget.jpg) |
+| ![Home Remote](screenshots/01_home_remote.jpg) | ![Dark Glass](screenshots/02_dark_glass.jpg) | ![App Settings](screenshots/03_app_settings.jpg) | ![About & OTA](screenshots/04_about_ota.jpg) |
 
 ## Features
 
