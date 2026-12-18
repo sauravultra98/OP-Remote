@@ -8,6 +8,10 @@ A clean, modern Android TV remote control app built with Jetpack Compose & Mater
 | :---: | :---: | :---: | :---: |
 | ![Home Remote](screenshots/01_home_remote.jpg) | ![Dark Glass](screenshots/02_dark_glass.jpg) | ![App Settings](screenshots/03_app_settings.jpg) | ![About & OTA](screenshots/04_about_ota.jpg) |
 
+| Trackpad (Light Glass) | Trackpad (Dark Glass) | Live OTA Download |
+| :---: | :---: | :---: |
+| ![Trackpad Light](screenshots/06_trackpad_light.jpg) | ![Trackpad Dark](screenshots/07_trackpad_dark.jpg) | ![OTA Download](screenshots/05_ota_download.jpg) |
+
 ## Features
 
 - **Dual IR + Wi-Fi Control**: Instantaneous `0x40BF` NEC IR blaster (`ConsumerIrManager`) plus TLS-paired Android TV Remote v2 over Wi-Fi with automatic mDNS discovery and auto-reconnect.
