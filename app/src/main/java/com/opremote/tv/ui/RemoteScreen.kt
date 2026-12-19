@@ -117,9 +117,11 @@ fun RemoteScreen(
     isDarkTheme: Boolean = false,
     themeMode: String = "system",
     useGlass: Boolean = true,
+    pitchBlack: Boolean = false,
     onToggleTheme: () -> Unit = {},
     onThemeModeChange: (String) -> Unit = {},
-    onUseGlassChange: (Boolean) -> Unit = {}
+    onUseGlassChange: (Boolean) -> Unit = {},
+    onPitchBlackChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -511,8 +513,10 @@ fun RemoteScreen(
         AppSettingsSheet(
             themeMode = themeMode,
             useGlass = useGlass,
+            pitchBlack = pitchBlack,
             onThemeModeChange = onThemeModeChange,
             onUseGlassChange = onUseGlassChange,
+            onPitchBlackChange = onPitchBlackChange,
             onDismiss = { showAppSettingsSheet = false }
         )
     }
@@ -1452,8 +1456,10 @@ private fun BottomFloatingBar(
 private fun AppSettingsSheet(
     themeMode: String,
     useGlass: Boolean,
+    pitchBlack: Boolean,
     onThemeModeChange: (String) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
+    onPitchBlackChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1545,6 +1551,45 @@ private fun AppSettingsSheet(
                         val selected = useGlass == glassOpt
                         Surface(
                             onClick = { onUseGlassChange(glassOpt) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) OpColors.CrimsonAccent.copy(alpha = 0.18f) else OpColors.InnerSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) OpColors.CrimsonAccent else OpColors.SoftBorder
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) OpColors.CrimsonAccent else OpColors.DeepInk
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Dark Mode Background",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.MutedSlate
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(false to "Default Dark", true to "Pitch Black").forEach { (pbOpt, label) ->
+                        val selected = pitchBlack == pbOpt
+                        Surface(
+                            onClick = { onPitchBlackChange(pbOpt) },
                             shape = RoundedCornerShape(14.dp),
                             color = if (selected) OpColors.CrimsonAccent.copy(alpha = 0.18f) else OpColors.InnerSurface,
                             border = BorderStroke(

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 object OpColors {
     var IsDark by mutableStateOf(false)
     var IsGlass by mutableStateOf(true)
+    var IsPitchBlack by mutableStateOf(false)
     var SkyTop by mutableStateOf(Color(0xFFEDF2FA))
     var SkyMid by mutableStateOf(Color(0xFFF4F6FC))
     var ScreenBottom by mutableStateOf(Color(0xFFF2EDF7))
@@ -29,18 +30,28 @@ object OpColors {
     val WarmOrange = Color(0xFFFF7A2F)
     val CoralRed = Color(0xFFEF4444)
 
-    fun applyTheme(dark: Boolean, glass: Boolean = true) {
+    fun applyTheme(dark: Boolean, glass: Boolean = true, pitchBlack: Boolean = false) {
         IsDark = dark
         IsGlass = glass
+        IsPitchBlack = pitchBlack
         if (dark) {
-            SkyTop = Color(0xFF0D131D)
-            SkyMid = Color(0xFF131B28)
-            ScreenBottom = if (glass) Color(0xFF1B1422) else Color(0xFF0B0E15)
-            CardWhite = if (glass) Color(0x99192231) else Color(0xFF1B2333)
-            InnerSurface = if (glass) Color(0x80232E40) else Color(0xFF242E42)
+            if (pitchBlack) {
+                SkyTop = Color(0xFF000000)
+                SkyMid = Color(0xFF000000)
+                ScreenBottom = Color(0xFF000000)
+                CardWhite = if (glass) Color(0x990D0D0D) else Color(0xFF0A0A0A)
+                InnerSurface = if (glass) Color(0x80181818) else Color(0xFF141414)
+                SoftBorder = if (glass) Color(0x2EFFFFFF) else Color(0xFF242424)
+            } else {
+                SkyTop = Color(0xFF0D131D)
+                SkyMid = Color(0xFF131B28)
+                ScreenBottom = if (glass) Color(0xFF1B1422) else Color(0xFF0B0E15)
+                CardWhite = if (glass) Color(0x99192231) else Color(0xFF1B2333)
+                InnerSurface = if (glass) Color(0x80232E40) else Color(0xFF242E42)
+                SoftBorder = if (glass) Color(0x33FFFFFF) else Color(0xFF2F3B52)
+            }
             DeepInk = Color(0xFFF1F5F9)
             MutedSlate = Color(0xFF94A3B8)
-            SoftBorder = if (glass) Color(0x33FFFFFF) else Color(0xFF2F3B52)
         } else {
             SkyTop = if (glass) Color(0xFFEDF2FA) else Color(0xFFE8EFF8)
             SkyMid = if (glass) Color(0xFFF4F6FC) else Color(0xFFF3F6FC)
@@ -82,9 +93,10 @@ private val DarkColorScheme = darkColorScheme(
 fun OPRemoteTheme(
     darkTheme: Boolean = false,
     useGlass: Boolean = true,
+    pitchBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    OpColors.applyTheme(darkTheme, useGlass)
+    OpColors.applyTheme(darkTheme, useGlass, pitchBlack)
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         content = content

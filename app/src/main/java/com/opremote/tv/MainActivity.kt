@@ -10,11 +10,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import com.opremote.tv.ir.IrController
 import com.opremote.tv.ota.OtaUpdater
 import com.opremote.tv.ui.RemoteScreen
@@ -38,18 +41,30 @@ class MainActivity : ComponentActivity() {
             var useGlass by remember {
                 mutableStateOf(themePrefs.getBoolean("use_glass", true))
             }
+            var pitchBlack by remember {
+                mutableStateOf(themePrefs.getBoolean("pitch_black", false))
+            }
             val isDarkTheme = when (themeMode) {
                 "dark" -> true
                 "light" -> false
                 else -> systemDark
             }
-            OPRemoteTheme(darkTheme = isDarkTheme, useGlass = useGlass) {
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
+            }
+            OPRemoteTheme(darkTheme = isDarkTheme, useGlass = useGlass, pitchBlack = pitchBlack) {
                 RemoteScreen(
                     irController = irController,
                     wifiManager = wifiManager,
                     isDarkTheme = isDarkTheme,
                     themeMode = themeMode,
                     useGlass = useGlass,
+                    pitchBlack = pitchBlack,
                     onToggleTheme = {
                         val next = if (isDarkTheme) "light" else "dark"
                         themeMode = next
@@ -62,6 +77,10 @@ class MainActivity : ComponentActivity() {
                     onUseGlassChange = { glass ->
                         useGlass = glass
                         themePrefs.edit().putBoolean("use_glass", glass).apply()
+                    },
+                    onPitchBlackChange = { pb ->
+                        pitchBlack = pb
+                        themePrefs.edit().putBoolean("pitch_black", pb).apply()
                     }
                 )
             }
