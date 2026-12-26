@@ -44,6 +44,12 @@ class MainActivity : ComponentActivity() {
             var pitchBlack by remember {
                 mutableStateOf(themePrefs.getBoolean("pitch_black", false))
             }
+            var swipeThreshold by remember {
+                mutableStateOf(themePrefs.getFloat("swipe_threshold", 115f))
+            }
+            var volumeLayout by remember {
+                mutableStateOf(themePrefs.getString("volume_layout", "horizontal") ?: "horizontal")
+            }
             val isDarkTheme = when (themeMode) {
                 "dark" -> true
                 "light" -> false
@@ -65,6 +71,8 @@ class MainActivity : ComponentActivity() {
                     themeMode = themeMode,
                     useGlass = useGlass,
                     pitchBlack = pitchBlack,
+                    swipeThreshold = swipeThreshold,
+                    volumeLayout = volumeLayout,
                     onToggleTheme = {
                         val next = if (isDarkTheme) "light" else "dark"
                         themeMode = next
@@ -81,6 +89,14 @@ class MainActivity : ComponentActivity() {
                     onPitchBlackChange = { pb ->
                         pitchBlack = pb
                         themePrefs.edit().putBoolean("pitch_black", pb).apply()
+                    },
+                    onSwipeThresholdChange = { threshold ->
+                        swipeThreshold = threshold
+                        themePrefs.edit().putFloat("swipe_threshold", threshold).apply()
+                    },
+                    onVolumeLayoutChange = { layout ->
+                        volumeLayout = layout
+                        themePrefs.edit().putString("volume_layout", layout).apply()
                     }
                 )
             }

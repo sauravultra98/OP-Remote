@@ -118,10 +118,14 @@ fun RemoteScreen(
     themeMode: String = "system",
     useGlass: Boolean = true,
     pitchBlack: Boolean = false,
+    swipeThreshold: Float = 115f,
+    volumeLayout: String = "horizontal",
     onToggleTheme: () -> Unit = {},
     onThemeModeChange: (String) -> Unit = {},
     onUseGlassChange: (Boolean) -> Unit = {},
-    onPitchBlackChange: (Boolean) -> Unit = {}
+    onPitchBlackChange: (Boolean) -> Unit = {},
+    onSwipeThresholdChange: (Float) -> Unit = {},
+    onVolumeLayoutChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -414,9 +418,10 @@ fun RemoteScreen(
                     VolumeSliderCard(
                         volumePercent = volumePercent,
                         isMuted = isMuted,
+                        volumeLayout = volumeLayout,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(124.dp),
+                            .height(if (volumeLayout == "horizontal") 124.dp else 152.dp),
                         onVolumeStep = { delta -> handleVolumeStep(delta) },
                         onVolumeChange = { value -> volumePercent = value.coerceIn(1f, 100f) },
                         onVolumeChangeFinished = { commitSliderVolume() }
@@ -427,6 +432,7 @@ fun RemoteScreen(
                     // Row 3: D-Pad or Trackpad for Apps (Up/Down/Left/Right/OK + Back/Home)
                     if (useTrackpad) {
                         TrackpadNavigationCluster(
+                            swipeThreshold = swipeThreshold,
                             onUp = { transmit(RemoteKey.DPAD_UP, "Swipe Up") },
                             onDown = { transmit(RemoteKey.DPAD_DOWN, "Swipe Down") },
                             onLeft = { transmit(RemoteKey.DPAD_LEFT, "Swipe Left") },
@@ -514,9 +520,13 @@ fun RemoteScreen(
             themeMode = themeMode,
             useGlass = useGlass,
             pitchBlack = pitchBlack,
+            swipeThreshold = swipeThreshold,
+            volumeLayout = volumeLayout,
             onThemeModeChange = onThemeModeChange,
             onUseGlassChange = onUseGlassChange,
             onPitchBlackChange = onPitchBlackChange,
+            onSwipeThresholdChange = onSwipeThresholdChange,
+            onVolumeLayoutChange = onVolumeLayoutChange,
             onDismiss = { showAppSettingsSheet = false }
         )
     }
@@ -1241,6 +1251,7 @@ private fun BackHomeRow(
 
 @Composable
 private fun TrackpadNavigationCluster(
+    swipeThreshold: Float = 115f,
     onUp: () -> Unit,
     onDown: () -> Unit,
     onLeft: () -> Unit,
@@ -1269,7 +1280,7 @@ private fun TrackpadNavigationCluster(
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { onOk() })
                 }
-                .pointerInput(Unit) {
+                .pointerInput(swipeThreshold) {
                     detectDragGestures(
                         onDragStart = {
                             accX = 0f
@@ -1279,12 +1290,11 @@ private fun TrackpadNavigationCluster(
                             change.consume()
                             accX += dragAmount.x
                             accY += dragAmount.y
-                            val threshold = 115f
-                            if (kotlin.math.abs(accX) >= threshold) {
+                            if (kotlin.math.abs(accX) >= swipeThreshold) {
                                 if (accX > 0) onRight() else onLeft()
                                 accX = 0f
                                 accY = 0f
-                            } else if (kotlin.math.abs(accY) >= threshold) {
+                            } else if (kotlin.math.abs(accY) >= swipeThreshold) {
                                 if (accY > 0) onDown() else onUp()
                                 accX = 0f
                                 accY = 0f
@@ -1457,9 +1467,13 @@ private fun AppSettingsSheet(
     themeMode: String,
     useGlass: Boolean,
     pitchBlack: Boolean,
+    swipeThreshold: Float,
+    volumeLayout: String,
     onThemeModeChange: (String) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
     onPitchBlackChange: (Boolean) -> Unit,
+    onSwipeThresholdChange: (Float) -> Unit,
+    onVolumeLayoutChange: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1612,6 +1626,84 @@ private fun AppSettingsSheet(
                         }
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Volume Layout",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OpColors.MutedSlate
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "horizontal" to "Horizontal",
+                        "vertical" to "Vertical",
+                        "circle" to "Circle"
+                    ).forEach { (layoutKey, label) ->
+                        val selected = volumeLayout == layoutKey
+                        Surface(
+                            onClick = { onVolumeLayoutChange(layoutKey) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) OpColors.CrimsonAccent.copy(alpha = 0.18f) else OpColors.InnerSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) OpColors.CrimsonAccent else OpColors.SoftBorder
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) OpColors.CrimsonAccent else OpColors.DeepInk
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val intensityPct = (((180f - swipeThreshold.coerceIn(45f, 180f)) / 135f) * 100f).toInt()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Trackpad Swipe Intensity",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OpColors.MutedSlate
+                    )
+                    Text(
+                        text = "$intensityPct%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpColors.CrimsonAccent
+                    )
+                }
+                androidx.compose.material3.Slider(
+                    value = (180f - swipeThreshold.coerceIn(45f, 180f)) / 135f,
+                    onValueChange = { frac ->
+                        val newThreshold = 180f - (frac.coerceIn(0f, 1f) * 135f)
+                        onSwipeThresholdChange(newThreshold)
+                    },
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = OpColors.CrimsonAccent,
+                        activeTrackColor = OpColors.CrimsonAccent,
+                        inactiveTrackColor = OpColors.SoftBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
